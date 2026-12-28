@@ -59,6 +59,8 @@ use winit::event::{DeviceEvent, DeviceId, ElementState, MouseScrollDelta, Window
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Window, WindowId};
+#[cfg(target_os = "android")]
+use winit::platform::android::ActiveEventLoopExtAndroid;
 
 use crate::controller::{Controller, FrameResources, FrameSink, PARTICLE_CUBE, default_game_dir};
 use crate::input::{MouseButton, dik, vk};
@@ -428,6 +430,9 @@ pub struct App {
     sink: Option<Box<dyn FrameSink>>,
     /// Fatal Android startup error surfaced to the Java Activity after the event loop exits.
     pub(crate) startup_error: Option<String>,
+    /// Android first-launch ZIP import is pending while the event loop continues pumping lifecycle events.
+    #[cfg(target_os = "android")]
+    android_import_started: bool,
     #[cfg(not(target_os = "android"))]
     gilrs: Option<gilrs::Gilrs>,
     /// Active touch points translated into the existing mouse / movement input model.
@@ -534,6 +539,8 @@ impl App {
             controller: None,
             sink: None,
             startup_error: None,
+            #[cfg(target_os = "android")]
+            android_import_started: false,
             #[cfg(not(target_os = "android"))]
             gilrs: gilrs::Gilrs::new().ok(),
             touches: HashMap::new(),
@@ -802,6 +809,26 @@ impl ApplicationHandler for App {
     /// device, the display modes, the options, the audio engine, the controller.
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.window.is_some() {
+            return;
+        }
+        // Do not block android_main waiting for the Java Activity result. Start the picker
+        // asynchronously and let winit continue polling Android lifecycle events.
+        #[cfg(target_os = "android")]
+        if !crate::android::game_data_installed(std::path::Path::new("game")) {
+            if !self.android_import_started {
+                self.android_import_started = true;
+                if let Err(error) = crate::android::begin_game_zip_import(
+                    el.android_app(),
+                    std::path::Path::new("."),
+                ) {
+                    self.startup_error = Some(error);
+                    el.exit();
+                    return;
+                }
+            }
+            el.set_control_flow(ControlFlow::WaitUntil(
+                Instant::now() + Duration::from_millis(250),
+            ));
             return;
         }
         let mut attrs = Window::default_attributes().with_title("Cube World Alpha");
@@ -1101,6 +1128,26 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        #[cfg(target_os = "android")]
+        if self.android_import_started && self.window.is_none() {
+            match crate::android::poll_game_zip_import(std::path::Path::new(".")) {
+                Ok(Some(())) => {
+                    self.android_import_started = false;
+                    // Re-enter the normal resume path now that the game files are ready.
+                    <Self as ApplicationHandler>::resumed(self, el);
+                }
+                Ok(None) => {
+                    el.set_control_flow(ControlFlow::WaitUntil(
+                        Instant::now() + Duration::from_millis(250),
+                    ));
+                }
+                Err(error) => {
+                    self.startup_error = Some(error);
+                    el.exit();
+                }
+            }
+            return;
+        }
         self.frame(el);
     }
 
