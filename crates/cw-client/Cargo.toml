@@ -13,7 +13,7 @@ crate-type = ["cdylib"]
 
 [package.metadata.android]
 package = "com.oofik.cubeworldalpha"
-build_targets = ["aarch64-linux-android"]
+build_targets = ["aarch64-linux-android", "x86_64-linux-android"]
 apk_name = "CubeWorldAlpha"
 java_sources = "android/java"
 
