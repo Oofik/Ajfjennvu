@@ -1,52 +1,63 @@
 package com.oofik.cubeworldalpha;
 
+import android.app.AlertDialog;
 import android.app.NativeActivity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
-import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
-import android.provider.DocumentsContract;
 import android.widget.Toast;
 
+import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
-import java.util.HashSet;
 import java.util.Locale;
-import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 public final class CubeWorldActivity extends NativeActivity {
-    private static final int REQUEST_GAME_FOLDER = 0x4357;
+    private static final int REQUEST_GAME_ZIP = 0x4358;
     private static final String STATUS_FILE = ".cube-world-import-status";
+    private static final long MAX_UNCOMPRESSED_BYTES = 256L * 1024L * 1024L;
+    private static final int MAX_ENTRIES = 2048;
     private static final String[] REQUIRED_FILES = {
         "start.plx", "gui.plx", "cursor.plx", "data1.db", "data3.db"
     };
 
     private String importBasePath;
 
-    // Called from Rust on Android's main/UI thread before the native game loop starts.
-    public void openGameFolderPicker(String basePath) {
+    // Called from Rust on Android's UI thread before the native game loop starts.
+    public void openGameZipPicker(String basePath) {
         importBasePath = basePath;
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-        intent.addFlags(
-            Intent.FLAG_GRANT_READ_URI_PERMISSION |
-            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-        );
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
+            "application/zip", "application/x-zip-compressed", "application/octet-stream"
+        });
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         try {
-            startActivityForResult(intent, REQUEST_GAME_FOLDER);
+            startActivityForResult(intent, REQUEST_GAME_ZIP);
         } catch (ActivityNotFoundException error) {
-            writeStatus(basePath, "ERROR:Android does not provide a folder picker.");
+            writeStatus(basePath, "ERROR:Android does not provide a file picker.");
         }
+    }
+
+    // Rust calls this when startup fails before the game window can be shown.
+    public void showStartupError(String message) {
+        runOnUiThread(() -> new AlertDialog.Builder(this)
+            .setTitle("Cube World Alpha could not start")
+            .setMessage(message == null ? "Unknown startup error." : message)
+            .setPositiveButton("OK", (dialog, which) -> dialog.dismiss())
+            .show());
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQUEST_GAME_FOLDER) {
+        if (requestCode != REQUEST_GAME_ZIP) {
             return;
         }
 
@@ -56,20 +67,12 @@ public final class CubeWorldActivity extends NativeActivity {
             return;
         }
 
-        final Uri treeUri = data.getData();
-        try {
-            getContentResolver().takePersistableUriPermission(
-                treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION
-            );
-        } catch (SecurityException ignored) {
-            // The folder is copied immediately; persisted access is not required afterwards.
-        }
-
-        Toast.makeText(this, "Importing Cube World Alpha files…", Toast.LENGTH_LONG).show();
+        final Uri zipUri = data.getData();
+        Toast.makeText(this, "Importing Cube World Alpha…", Toast.LENGTH_LONG).show();
         new Thread(() -> {
             String result;
             try {
-                importSelectedFolder(treeUri, new File(basePath));
+                importSelectedZip(zipUri, new File(basePath));
                 result = "OK";
             } catch (Exception error) {
                 result = "ERROR:" + (error.getMessage() == null
@@ -78,42 +81,50 @@ public final class CubeWorldActivity extends NativeActivity {
             writeStatus(basePath, result);
             final String message = result.equals("OK")
                 ? "Game files imported. Starting Cube World Alpha…"
-                : result.startsWith("CANCELLED") ? "Import cancelled."
                 : "Import failed: " + result.substring("ERROR:".length());
             runOnUiThread(() ->
                 Toast.makeText(CubeWorldActivity.this, message, Toast.LENGTH_LONG).show()
             );
-        }, "cw-game-data-import").start();
+        }, "cw-game-zip-import").start();
     }
 
-    private void importSelectedFolder(Uri treeUri, File baseDir) throws IOException {
+    private void importSelectedZip(Uri zipUri, File baseDir) throws IOException {
+        if (baseDir == null) {
+            throw new IOException("Android did not provide the app data directory.");
+        }
         if (!baseDir.isDirectory() && !baseDir.mkdirs()) {
             throw new IOException("Cannot create the app data directory.");
         }
 
-        String selectedId = DocumentsContract.getTreeDocumentId(treeUri);
-        String gameRootId = findGameRoot(treeUri, selectedId);
         File staging = new File(baseDir, ".game-importing");
+        File ready = new File(baseDir, ".game-ready");
         File target = new File(baseDir, "game");
         File backup = new File(baseDir, ".game-previous");
-
         deleteRecursively(staging);
+        deleteRecursively(ready);
         if (!staging.mkdirs()) {
             throw new IOException("Cannot create the temporary import folder.");
         }
 
         try {
-            copyDirectory(treeUri, gameRootId, staging, 0);
-            if (!hasRequiredFiles(staging)) {
-                throw new IOException("The selected folder is missing required Cube World files.");
+            extractZip(zipUri, staging);
+            File gameRoot = findGameRoot(staging, 0);
+            if (gameRoot == null) {
+                throw new IOException(
+                    "The ZIP does not contain the expected Cube World files. Choose Updated Cube World Alpha.zip."
+                );
             }
+            if (!gameRoot.renameTo(ready)) {
+                throw new IOException("Could not prepare the extracted game-data folder.");
+            }
+            deleteRecursively(staging);
 
             deleteRecursively(backup);
             boolean hadOldGame = target.exists();
             if (hadOldGame && !target.renameTo(backup)) {
                 throw new IOException("Cannot replace the existing game-data folder.");
             }
-            if (!staging.renameTo(target)) {
+            if (!ready.renameTo(target)) {
                 if (hadOldGame) {
                     backup.renameTo(target);
                 }
@@ -122,58 +133,91 @@ public final class CubeWorldActivity extends NativeActivity {
             deleteRecursively(backup);
         } catch (IOException | RuntimeException error) {
             deleteRecursively(staging);
+            deleteRecursively(ready);
             throw error;
         }
     }
 
-    private String findGameRoot(Uri treeUri, String selectedId) throws IOException {
-        if (hasRequiredFiles(treeUri, selectedId)) {
-            return selectedId;
+    private void extractZip(Uri zipUri, File staging) throws IOException {
+        InputStream source = getContentResolver().openInputStream(zipUri);
+        if (source == null) {
+            throw new IOException("Android could not open the selected ZIP file.");
         }
+        String rootPath = staging.getCanonicalPath() + File.separator;
+        long totalBytes = 0;
+        int entries = 0;
+        byte[] buffer = new byte[64 * 1024];
 
-        Uri childrenUri =
-            DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, selectedId);
-        String[] columns = {
-            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_MIME_TYPE
-        };
-        try (Cursor cursor = getContentResolver().query(childrenUri, columns, null, null, null)) {
-            if (cursor == null) {
-                throw new IOException("Android could not read the selected folder.");
+        try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(source))) {
+            ZipEntry entry;
+            while ((entry = zip.getNextEntry()) != null) {
+                if (++entries > MAX_ENTRIES) {
+                    throw new IOException("The ZIP contains too many entries.");
+                }
+                String name = safeZipName(entry.getName());
+                if (name == null || name.isEmpty()) {
+                    zip.closeEntry();
+                    continue;
+                }
+
+                String lower = name.toLowerCase(Locale.ROOT);
+                // The Windows client/server executables and DLLs are not used on Android.
+                if (lower.endsWith(".exe") || lower.endsWith(".dll")) {
+                    zip.closeEntry();
+                    continue;
+                }
+
+                File output = new File(staging, name);
+                String canonical = output.getCanonicalPath();
+                if (!canonical.startsWith(rootPath)) {
+                    throw new IOException("The ZIP contains an unsafe file path.");
+                }
+
+                if (entry.isDirectory()) {
+                    if (!output.isDirectory() && !output.mkdirs()) {
+                        throw new IOException("Cannot create extracted folder: " + name);
+                    }
+                } else {
+                    File parent = output.getParentFile();
+                    if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+                        throw new IOException("Cannot create a folder for " + name);
+                    }
+                    try (FileOutputStream out = new FileOutputStream(output)) {
+                        int read;
+                        while ((read = zip.read(buffer)) != -1) {
+                            totalBytes += read;
+                            if (totalBytes > MAX_UNCOMPRESSED_BYTES) {
+                                throw new IOException("The extracted ZIP exceeds the 256 MB safety limit.");
+                            }
+                            out.write(buffer, 0, read);
+                        }
+                    }
+                }
+                zip.closeEntry();
             }
-            while (cursor.moveToNext()) {
-                String childId = cursor.getString(0);
-                String mime = cursor.getString(1);
-                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)
-                        && hasRequiredFiles(treeUri, childId)) {
-                    return childId;
+        }
+    }
+
+    private File findGameRoot(File directory, int depth) {
+        if (directory == null || depth > 5) {
+            return null;
+        }
+        if (hasRequiredFiles(directory)) {
+            return directory;
+        }
+        File[] children = directory.listFiles();
+        if (children == null) {
+            return null;
+        }
+        for (File child : children) {
+            if (child.isDirectory()) {
+                File found = findGameRoot(child, depth + 1);
+                if (found != null) {
+                    return found;
                 }
             }
         }
-        throw new IOException(
-            "Cube World files were not found. Select the extracted 'Updated Cube World Alpha' folder, not the ZIP."
-        );
-    }
-
-    private boolean hasRequiredFiles(Uri treeUri, String documentId) throws IOException {
-        Uri childrenUri =
-            DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId);
-        String[] columns = { DocumentsContract.Document.COLUMN_DISPLAY_NAME };
-        Set<String> found = new HashSet<>();
-        try (Cursor cursor = getContentResolver().query(childrenUri, columns, null, null, null)) {
-            if (cursor == null) {
-                throw new IOException("Android could not inspect the selected folder.");
-            }
-            while (cursor.moveToNext()) {
-                found.add(cursor.getString(0));
-            }
-        }
-        for (String required : REQUIRED_FILES) {
-            if (!found.contains(required)) {
-                return false;
-            }
-        }
-        return true;
+        return null;
     }
 
     private boolean hasRequiredFiles(File directory) {
@@ -185,77 +229,29 @@ public final class CubeWorldActivity extends NativeActivity {
         return true;
     }
 
-    private void copyDirectory(Uri treeUri, String documentId, File destination, int depth)
-            throws IOException {
-        if (depth > 64) {
-            throw new IOException("The selected folder structure is too deeply nested.");
-        }
-        Uri childrenUri =
-            DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId);
-        String[] columns = {
-            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE
-        };
-
-        try (Cursor cursor = getContentResolver().query(childrenUri, columns, null, null, null)) {
-            if (cursor == null) {
-                throw new IOException("Android could not read a folder during import.");
-            }
-            while (cursor.moveToNext()) {
-                String childId = cursor.getString(0);
-                String displayName = cursor.getString(1);
-                String mime = cursor.getString(2);
-                String safeName = safeFileName(displayName);
-                if (safeName.isEmpty()) {
-                    continue;
-                }
-
-                File output = new File(destination, safeName);
-                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
-                    if (!output.isDirectory() && !output.mkdirs()) {
-                        throw new IOException("Cannot create folder: " + safeName);
-                    }
-                    copyDirectory(treeUri, childId, output, depth + 1);
-                } else {
-                    String lower = safeName.toLowerCase(Locale.ROOT);
-                    // The Windows client/server executables and DLLs are not used on Android.
-                    if (lower.endsWith(".exe") || lower.endsWith(".dll")) {
-                        continue;
-                    }
-                    copyDocument(treeUri, childId, output);
-                }
-            }
-        }
-    }
-
-    private void copyDocument(Uri treeUri, String documentId, File output) throws IOException {
-        Uri documentUri =
-            DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId);
-        InputStream input = getContentResolver().openInputStream(documentUri);
-        if (input == null) {
-            throw new IOException("Cannot open a game-data file: " + output.getName());
-        }
-        File parent = output.getParentFile();
-        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
-            input.close();
-            throw new IOException("Cannot create a folder for " + output.getName());
-        }
-        try (InputStream in = input; OutputStream out = new FileOutputStream(output)) {
-            byte[] buffer = new byte[64 * 1024];
-            int read;
-            while ((read = in.read(buffer)) != -1) {
-                out.write(buffer, 0, read);
-            }
-        }
-    }
-
-    private static String safeFileName(String name) {
+    private static String safeZipName(String name) {
         if (name == null) {
-            return "";
+            return null;
         }
-        String safe = name.replace('/', '_').replace('\\', '_');
-        return safe.equals(".") || safe.equals("..") ? "" : safe;
+        String normalized = name.replace('\\', '/');
+        if (normalized.startsWith("/") || normalized.indexOf(':') >= 0 || normalized.indexOf('\0') >= 0) {
+            return null;
+        }
+        String[] parts = normalized.split("/");
+        StringBuilder safe = new StringBuilder();
+        for (String part : parts) {
+            if (part.isEmpty()) {
+                continue;
+            }
+            if (part.equals(".") || part.equals("..")) {
+                return null;
+            }
+            if (safe.length() > 0) {
+                safe.append('/');
+            }
+            safe.append(part);
+        }
+        return safe.toString();
     }
 
     private static void deleteRecursively(File file) {
@@ -279,7 +275,7 @@ public final class CubeWorldActivity extends NativeActivity {
         }
         File marker = new File(basePath, STATUS_FILE);
         try (FileOutputStream output = new FileOutputStream(marker, false)) {
-            output.write(status.getBytes(StandardCharsets.UTF_8));
+            output.write(status.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             output.flush();
         } catch (IOException error) {
             android.util.Log.e("CubeWorldAlpha", "Cannot write import status", error);
