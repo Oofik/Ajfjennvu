@@ -28,7 +28,35 @@ public final class CubeWorldActivity extends NativeActivity {
 
     private String importBasePath;
 
-    // Called from Rust on Android's UI thread before the native game loop starts.
+    // Start the first-run import from the Activity lifecycle itself. NativeActivity is created
+    // on Android's main thread, so this avoids depending on a JNI task being dispatched while
+    // the native event loop is still starting.
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        File appDataDir = getExternalFilesDir(null);
+        if (appDataDir == null) {
+            appDataDir = getFilesDir();
+        }
+        importBasePath = appDataDir.getAbsolutePath();
+
+        File gameDir = new File(appDataDir, "game");
+        if (findGameRoot(gameDir, 0) == null) {
+            android.util.Log.i("CubeWorldAlpha", "First launch: scheduling system ZIP picker from onCreate");
+            final String basePath = importBasePath;
+            getWindow().getDecorView().post(() -> {
+                if (!isFinishing()) {
+                    launchGameZipPicker(basePath);
+                }
+            });
+        } else {
+            android.util.Log.i("CubeWorldAlpha", "Existing game files found; skipping ZIP picker");
+        }
+    }
+
+    // Can also be invoked by the native layer if the user later needs to re-import game data.
+    public void openGameZipPicker(String basePath) {
     // GET_CONTENT is intended for importing a copy of a file into the app. Do not filter by
     // MIME type here: Samsung My Files and download providers do not always label ZIP files
     // consistently. The importer validates the actual archive and required game files.
