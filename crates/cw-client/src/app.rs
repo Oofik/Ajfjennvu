@@ -432,10 +432,12 @@ enum TouchRole {
     UiPointer,
     /// Left-side virtual movement stick.
     MoveStick,
-    /// Right-side camera drag; a stationary tap attacks.
+    /// Right-side camera drag.
     Look,
-    /// Upper-right tap invokes the weapon skill (right mouse button).
-    SkillTap,
+    /// Main combat button: short tap is M1, sustained press is M2.
+    Attack,
+    /// A DirectInput key held by one of the four mobile action buttons.
+    ActionKey(u8),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -443,7 +445,8 @@ struct TouchState {
     role: TouchRole,
     start: [f64; 2],
     previous: [f64; 2],
-    moved: bool,
+    started_at: Instant,
+    attack_as_right: bool,
 }
 
 pub struct App {
@@ -463,6 +466,9 @@ pub struct App {
     gilrs: Option<gilrs::Gilrs>,
     /// Active touch points translated into the existing mouse / movement input model.
     touches: HashMap<u64, TouchState>,
+    /// Mobile taps stay pressed through one controller update, then are released.
+    #[cfg(target_os = "android")]
+    pending_mobile_mouse_release: Option<MouseButton>,
     /// `0x00766218`: the window has the focus.
     focused: bool,
     /// The mouse motion of this frame (`DIMOUSESTATE::lX/lY`).
@@ -576,6 +582,8 @@ impl App {
             #[cfg(not(target_os = "android"))]
             gilrs: gilrs::Gilrs::new().ok(),
             touches: HashMap::new(),
+            #[cfg(target_os = "android")]
+            pending_mobile_mouse_release: None,
             focused: true,
             mouse_delta: [0.0; 2],
             cursor: [0.0; 2],
@@ -801,9 +809,27 @@ impl App {
         drop(input_scope);
         // `frame` 0x004c85f0.
         let dt = frame_dt(self.started, &mut self.last, Instant::now());
+        #[cfg(target_os = "android")]
+        {
+            // A sustained press transitions from M1 to M2 once, without sending an M1 first.
+            for touch in self.touches.values_mut() {
+                if touch.role == TouchRole::Attack
+                    && !touch.attack_as_right
+                    && touch.started_at.elapsed() >= Duration::from_millis(220)
+                {
+                    touch.attack_as_right = true;
+                    c.input.buttons[MouseButton::Right as usize] = true;
+                    c.on_mouse_down(MouseButton::Right);
+                }
+            }
+        }
         c.update(dt);
         #[cfg(target_os = "android")]
         {
+            if let Some(button) = self.pending_mobile_mouse_release.take() {
+                c.input.buttons[button as usize] = false;
+                c.on_mouse_up(button);
+            }
             let wants_ime = c.wants_text_input();
             if wants_ime != self.ime_allowed {
                 self.ime_allowed = wants_ime;
@@ -990,6 +1016,16 @@ impl ApplicationHandler for App {
             WindowEvent::Focused(f) => {
                 self.focused = f;
                 if !f {
+                    self.touches.clear();
+                    #[cfg(target_os = "android")]
+                    {
+                        self.pending_mobile_mouse_release = None;
+                        for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+                            if c.input.buttons[button as usize] {
+                                c.on_mouse_up(button);
+                            }
+                        }
+                    }
                     c.input = crate::input::InputState::default();
                 }
             }
@@ -1084,18 +1120,30 @@ impl ApplicationHandler for App {
                     winit::event::TouchPhase::Started => {
                         let role = if c.is_cursor_free() {
                             TouchRole::UiPointer
-                        } else if p[0] < logical_width * 0.44 {
-                            TouchRole::MoveStick
-                        } else if p[0] > logical_width * 0.66 && p[1] < logical_height * 0.30 {
-                            TouchRole::SkillTap
                         } else {
-                            TouchRole::Look
+                            #[cfg(target_os = "android")]
+                            {
+                                match crate::mobile_hud::touch_button_at(p[0], p[1], logical_width, logical_height) {
+                                    Some(crate::mobile_hud::TouchButton::Attack) => TouchRole::Attack,
+                                    Some(crate::mobile_hud::TouchButton::Skill1) => TouchRole::ActionKey(dik::KEY_1),
+                                    Some(crate::mobile_hud::TouchButton::Skill2) => TouchRole::ActionKey(dik::KEY_2),
+                                    Some(crate::mobile_hud::TouchButton::Skill3) => TouchRole::ActionKey(dik::KEY_3),
+                                    Some(crate::mobile_hud::TouchButton::Potion) => TouchRole::ActionKey(dik::Q),
+                                    None if p[0] < logical_width * 0.44 => TouchRole::MoveStick,
+                                    None => TouchRole::Look,
+                                }
+                            }
+                            #[cfg(not(target_os = "android"))]
+                            {
+                                if p[0] < logical_width * 0.44 { TouchRole::MoveStick } else { TouchRole::Look }
+                            }
                         };
                         self.touches.insert(touch.id, TouchState {
                             role,
                             start: p,
                             previous: p,
-                            moved: false,
+                            started_at: Instant::now(),
+                            attack_as_right: false,
                         });
                         match role {
                             TouchRole::UiPointer => {
@@ -1106,16 +1154,14 @@ impl ApplicationHandler for App {
                                 c.on_mouse_down(MouseButton::Left);
                             }
                             TouchRole::MoveStick => c.input.left_stick = [0, 0],
-                            TouchRole::Look | TouchRole::SkillTap => {}
+                            TouchRole::ActionKey(key) => c.input.press(key),
+                            TouchRole::Look | TouchRole::Attack => {}
                         }
                     }
                     winit::event::TouchPhase::Moved => {
                         if let Some(state) = self.touches.get_mut(&touch.id) {
                             let dx = p[0] - state.start[0];
                             let dy = p[1] - state.start[1];
-                            if dx * dx + dy * dy > 64.0 {
-                                state.moved = true;
-                            }
                             match state.role {
                                 TouchRole::UiPointer => self.cursor = p,
                                 TouchRole::MoveStick => {
@@ -1130,7 +1176,7 @@ impl ApplicationHandler for App {
                                     self.mouse_delta[0] += p[0] - state.previous[0];
                                     self.mouse_delta[1] += p[1] - state.previous[1];
                                 }
-                                TouchRole::SkillTap => {}
+                                TouchRole::Attack | TouchRole::ActionKey(_) => {}
                             }
                             state.previous = p;
                         }
@@ -1149,20 +1195,29 @@ impl ApplicationHandler for App {
                                         c.input.left_stick = [0, 0];
                                     }
                                 }
-                                TouchRole::Look => {
-                                    if touch.phase == winit::event::TouchPhase::Ended && !state.moved {
-                                        c.input.buttons[MouseButton::Left as usize] = true;
-                                        c.on_mouse_down(MouseButton::Left);
-                                        c.input.buttons[MouseButton::Left as usize] = false;
-                                        c.on_mouse_up(MouseButton::Left);
-                                    }
-                                }
-                                TouchRole::SkillTap => {
-                                    if touch.phase == winit::event::TouchPhase::Ended && !state.moved {
-                                        c.input.buttons[MouseButton::Right as usize] = true;
-                                        c.on_mouse_down(MouseButton::Right);
+                                TouchRole::Look => {}
+                                TouchRole::ActionKey(key) => c.input.release(key),
+                                TouchRole::Attack => {
+                                    if touch.phase == winit::event::TouchPhase::Cancelled {
+                                        if state.attack_as_right {
+                                            c.input.buttons[MouseButton::Right as usize] = false;
+                                            c.on_mouse_up(MouseButton::Right);
+                                        }
+                                    } else if state.attack_as_right {
                                         c.input.buttons[MouseButton::Right as usize] = false;
                                         c.on_mouse_up(MouseButton::Right);
+                                    } else {
+                                        let button = if state.started_at.elapsed() >= Duration::from_millis(220) {
+                                            MouseButton::Right
+                                        } else {
+                                            MouseButton::Left
+                                        };
+                                        c.input.buttons[button as usize] = true;
+                                        c.on_mouse_down(button);
+                                        #[cfg(target_os = "android")]
+                                        {
+                                            self.pending_mobile_mouse_release = Some(button);
+                                        }
                                     }
                                 }
                             }
