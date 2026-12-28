@@ -427,7 +427,7 @@ pub struct App {
     controller: Option<Controller>,
     sink: Option<Box<dyn FrameSink>>,
     /// Fatal Android startup error surfaced to the Java Activity after the event loop exits.
-    startup_error: Option<String>,
+    pub(crate) startup_error: Option<String>,
     #[cfg(not(target_os = "android"))]
     gilrs: Option<gilrs::Gilrs>,
     /// Active touch points translated into the existing mouse / movement input model.
