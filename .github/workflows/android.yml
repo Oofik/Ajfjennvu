@@ -37,7 +37,7 @@ jobs:
         run: cargo install cargo-apk --locked
 
       - name: Build release APK
-        run: cargo apk build -p cw-client --release
+        run: cargo apk build -p cw-client
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
