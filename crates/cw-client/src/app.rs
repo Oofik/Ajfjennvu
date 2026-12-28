@@ -469,6 +469,9 @@ pub struct App {
     /// Mobile taps stay pressed through one controller update, then are released.
     #[cfg(target_os = "android")]
     pending_mobile_mouse_release: [bool; 3],
+    /// Short mobile skill taps remain down until the next controller update consumes them.
+    #[cfg(target_os = "android")]
+    pending_mobile_key_release: [bool; 256],
     /// `0x00766218`: the window has the focus.
     focused: bool,
     /// The mouse motion of this frame (`DIMOUSESTATE::lX/lY`).
@@ -584,6 +587,8 @@ impl App {
             touches: HashMap::new(),
             #[cfg(target_os = "android")]
             pending_mobile_mouse_release: [false; 3],
+            #[cfg(target_os = "android")]
+            pending_mobile_key_release: [false; 256],
             focused: true,
             mouse_delta: [0.0; 2],
             cursor: [0.0; 2],
@@ -828,8 +833,21 @@ impl App {
         {
             for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
                 if std::mem::replace(&mut self.pending_mobile_mouse_release[button as usize], false) {
-                    c.input.buttons[button as usize] = false;
-                    c.on_mouse_up(button);
+                    let still_held = button == MouseButton::Right
+                        && self.touches.values().any(|t| t.role == TouchRole::Attack && t.attack_as_right);
+                    if !still_held {
+                        c.input.buttons[button as usize] = false;
+                        c.on_mouse_up(button);
+                    }
+                }
+            }
+            for key in 0..self.pending_mobile_key_release.len() {
+                if std::mem::replace(&mut self.pending_mobile_key_release[key], false) {
+                    let dik = key as u8;
+                    let still_held = self.touches.values().any(|t| t.role == TouchRole::ActionKey(dik));
+                    if !still_held {
+                        c.input.release(dik);
+                    }
                 }
             }
             let wants_ime = c.wants_text_input();
@@ -1022,6 +1040,7 @@ impl ApplicationHandler for App {
                     #[cfg(target_os = "android")]
                     {
                         self.pending_mobile_mouse_release = [false; 3];
+                        self.pending_mobile_key_release = [false; 256];
                         for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
                             if c.input.buttons[button as usize] {
                                 c.on_mouse_up(button);
@@ -1161,7 +1180,10 @@ impl ApplicationHandler for App {
                                 c.on_mouse_down(MouseButton::Left);
                             }
                             TouchRole::MoveStick => c.input.left_stick = [0, 0],
-                            TouchRole::ActionKey(key) => c.input.press(key),
+                            TouchRole::ActionKey(key) => {
+                                self.pending_mobile_key_release[key as usize] = false;
+                                c.input.press(key);
+                            },
                             TouchRole::Look | TouchRole::Attack => {}
                         }
                     }
@@ -1203,7 +1225,16 @@ impl ApplicationHandler for App {
                                     }
                                 }
                                 TouchRole::Look => {}
-                                TouchRole::ActionKey(key) => c.input.release(key),
+                                TouchRole::ActionKey(key) => {
+                                    if !self.touches.values().any(|t| t.role == TouchRole::ActionKey(key)) {
+                                        if touch.phase == winit::event::TouchPhase::Cancelled {
+                                            self.pending_mobile_key_release[key as usize] = false;
+                                            c.input.release(key);
+                                        } else {
+                                            self.pending_mobile_key_release[key as usize] = true;
+                                        }
+                                    }
+                                },
                                 TouchRole::Attack => {
                                     if touch.phase == winit::event::TouchPhase::Cancelled {
                                         if state.attack_as_right {
