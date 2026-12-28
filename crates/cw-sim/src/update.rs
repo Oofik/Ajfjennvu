@@ -157,7 +157,7 @@ pub fn update_creature_with_scratch(world: &mut World, entities: &mut BTreeMap<i
             false
         }
     });
-    for b in &live {
+    for b in live.iter() {
         crate::modes::active_buff_effect(world, entities, states, id, b, dt, out, dirty);
     }
     let e = entities.get_mut(&id).expect("creature");
