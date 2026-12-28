@@ -349,6 +349,8 @@ pub struct Controller {
     pub frame_ms: i32,
     /// Per ring record: the distance key `+0x6c` render keeps between frames.
     chunk_keys: Vec<f32>,
+    /// Per-frame chunk resource handles; retain capacity instead of allocating at every present.
+    render_chunks: Vec<(u64, Option<Arc<ChunkBuild>>)>,
     /// Zones the tick changed, to mark for remeshing after the world lock is released.
     dirty_zones: std::collections::BTreeSet<(i32, i32)>,
     /// The join asked for every chunk to be remeshed.
@@ -582,6 +584,7 @@ impl Controller {
             world_ms: 0,
             frame_ms: 0,
             chunk_keys: Vec::new(),
+            render_chunks: Vec::new(),
             dirty_zones: std::collections::BTreeSet::new(),
             remesh_all: false,
             map_state: cw_render::map::MapState::default(),
@@ -2665,9 +2668,11 @@ impl Controller {
             self.audio.play_sound(&l, s.id, s.pos, s.volume, s.pitch);
         }
         drop(build_scope);
-        let res_chunks: Vec<(u64, Option<Arc<ChunkBuild>>)> = ring.into_iter().map(|(v, _, b)| (v, b)).collect();
+        self.render_chunks.clear();
+        self.render_chunks.reserve(ring.len());
+        self.render_chunks.extend(ring.iter().map(|(version, _, build)| (*version, build.clone())));
         let upload = crate::assets::take_upload(&mut self.assets);
-        let resources = FrameResources { chunks: &res_chunks, models: &self.models, map_meshes: &map_meshes, upload };
+        let resources = FrameResources { chunks: &self.render_chunks, models: &self.models, map_meshes: &map_meshes, upload };
         sink.render(&frame, resources);
     }
 
