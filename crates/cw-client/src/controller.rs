@@ -210,6 +210,9 @@ pub trait FrameSink {
     /// 0 off).
     fn set_anti_aliasing(&mut self, _level: i32) {}
 
+    /// Mobile touch controls drawn over the game scene, when gameplay is active.
+    fn set_mobile_hud(&mut self, _visible: bool, _stick: [i32; 2]) {}
+
     /// Read the next presented frame back (the port's `--shot-at`; nothing by default).
     fn request_capture(&mut self) {}
 
