@@ -36,11 +36,14 @@ struct ControlLayout {
 fn control_layout(width: f32, height: f32) -> ControlLayout {
     let w = width.max(1.0);
     let h = height.max(1.0);
-    let attack_radius = (h * 0.105).min(w * 0.24).clamp(44.0, 98.0);
-    let action_radius = (h * 0.045).min(w * 0.10).clamp(24.0, 48.0);
+    // Radii scale with the viewport dimensions so the original GUI icons (logical pixels)
+    // stay aligned with the backplates (physical viewport pixels) at every Android density.
+    let attack_radius = (w.min(h) * 0.09).max(1.0);
+    let action_radius = attack_radius * 0.49;
+    let attack_margin = attack_radius * 1.10;
     let attack = [
-        (w * 0.83).min(w - attack_radius - 10.0).max(attack_radius + 10.0),
-        (h * 0.81).min(h - attack_radius - 10.0).max(attack_radius + 10.0),
+        (w * 0.83).clamp(attack_margin, w - attack_margin),
+        (h * 0.81).clamp(attack_margin, h - attack_margin),
     ];
     let offsets = [
         [-2.80, -1.70],
@@ -48,13 +51,14 @@ fn control_layout(width: f32, height: f32) -> ControlLayout {
         [1.00, -3.00],
         [2.80, -1.70],
     ];
+    let action_margin = action_radius * 1.10;
     let actions = offsets.map(|[x, y]| [
-        (attack[0] + x * action_radius).clamp(action_radius + 5.0, w - action_radius - 5.0),
-        (attack[1] + y * action_radius).clamp(action_radius + 5.0, h - action_radius - 5.0),
+        (attack[0] + x * action_radius).clamp(action_margin, w - action_margin),
+        (attack[1] + y * action_radius).clamp(action_margin, h - action_margin),
     ]);
     ControlLayout {
         stick: [w * 0.15, h * 0.805],
-        stick_radius: (h * 0.112).clamp(58.0, 124.0),
+        stick_radius: (w * 0.115).min(h * 0.07).max(1.0),
         attack,
         attack_radius,
         actions,
