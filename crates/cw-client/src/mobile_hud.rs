@@ -316,51 +316,12 @@ impl MeshBuilder {
         }
     }
 
-    fn line(&mut self, a: [f32; 2], b: [f32; 2], thickness: f32, color: [f32; 4]) {
-        let dx = b[0] - a[0];
-        let dy = b[1] - a[1];
-        let length = (dx * dx + dy * dy).sqrt().max(0.001);
-        let nx = -dy / length * thickness * 0.5;
-        let ny = dx / length * thickness * 0.5;
-        let a0 = [a[0] + nx, a[1] + ny];
-        let a1 = [a[0] - nx, a[1] - ny];
-        let b0 = [b[0] + nx, b[1] + ny];
-        let b1 = [b[0] - nx, b[1] - ny];
-        self.triangle(a0, b0, b1, color);
-        self.triangle(a0, b1, a1, color);
-    }
-
     fn button(&mut self, cx: f32, cy: f32, radius: f32) {
         self.disc(cx, cy, radius, [0.025, 0.020, 0.017, 0.34], 48);
         self.ring(cx, cy, radius, (radius * 0.045).max(2.0), [0.93, 0.65, 0.40, 0.93], 48);
         self.ring(cx, cy, radius * 0.82, (radius * 0.014).max(1.0), [0.76, 0.54, 0.37, 0.44], 48);
     }
 
-    fn paw(&mut self, cx: f32, cy: f32, radius: f32) {
-        let color = [0.98, 0.76, 0.55, 0.94];
-        let toe = radius * 0.12;
-        for (x, y) in [(-0.25, -0.18), (0.0, -0.30), (0.25, -0.18)] {
-            self.disc(cx + x * radius, cy + y * radius, toe, color, 18);
-        }
-        self.disc(cx, cy + radius * 0.16, radius * 0.23, color, 24);
-    }
-
-    fn shield(&mut self, cx: f32, cy: f32, radius: f32) {
-        let color = [0.98, 0.76, 0.55, 0.94];
-        let top = [cx, cy - radius * 0.42];
-        let upper_left = [cx - radius * 0.30, cy - radius * 0.27];
-        let upper_right = [cx + radius * 0.30, cy - radius * 0.27];
-        let lower_left = [cx - radius * 0.23, cy + radius * 0.20];
-        let lower_right = [cx + radius * 0.23, cy + radius * 0.20];
-        let bottom = [cx, cy + radius * 0.43];
-        let thickness = (radius * 0.10).max(2.0);
-        self.line(top, upper_left, thickness, color);
-        self.line(top, upper_right, thickness, color);
-        self.line(upper_left, lower_left, thickness, color);
-        self.line(upper_right, lower_right, thickness, color);
-        self.line(lower_left, bottom, thickness, color);
-        self.line(lower_right, bottom, thickness, color);
-    }
 }
 
 impl OverlayPass for MobileHudOverlay {
@@ -418,5 +379,32 @@ impl OverlayPass for MobileHudOverlay {
         pass.set_vertex_buffer(0, buffer.slice(..));
         pass.draw(0..self.vertices.len() as u32, 0..1);
         Vec::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{control_layout, touch_button_at, TouchButton};
+
+    #[test]
+    fn mobile_buttons_map_to_their_original_keys() {
+        let layout = control_layout(1080.0, 2340.0);
+        let hit = |p: [f32; 2]| touch_button_at(p[0] as f64, p[1] as f64, 1080.0, 2340.0);
+        assert_eq!(hit(layout.attack), Some(TouchButton::Attack));
+        assert_eq!(hit(layout.actions[0]), Some(TouchButton::Skill1));
+        assert_eq!(hit(layout.actions[1]), Some(TouchButton::Skill2));
+        assert_eq!(hit(layout.actions[2]), Some(TouchButton::Skill3));
+        assert_eq!(hit(layout.actions[3]), Some(TouchButton::Potion));
+    }
+
+    #[test]
+    fn mobile_action_targets_do_not_overlap_the_attack_center() {
+        let layout = control_layout(1080.0, 2340.0);
+        for action in layout.actions {
+            let dx = action[0] - layout.attack[0];
+            let dy = action[1] - layout.attack[1];
+            let separation = (dx * dx + dy * dy).sqrt();
+            assert!(separation > layout.attack_radius + layout.action_radius);
+        }
     }
 }
