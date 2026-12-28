@@ -55,7 +55,7 @@ use cw_render::gpu::exec::{Executor, Resources};
 use cw_render::mesh::{VoxelGrid, build_model_mesh, build_world_model_mesh};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{DeviceEvent, DeviceId, ElementState, MouseScrollDelta, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, ElementState, Ime, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Window, WindowId};
@@ -431,6 +431,9 @@ pub struct App {
     /// Android first-launch ZIP import is pending while the event loop continues pumping lifecycle events.
     #[cfg(target_os = "android")]
     android_import_started: bool,
+    /// Whether the Android soft keyboard is currently enabled for a focused game text field.
+    #[cfg(target_os = "android")]
+    ime_allowed: bool,
     #[cfg(not(target_os = "android"))]
     gilrs: Option<gilrs::Gilrs>,
     /// Active touch points translated into the existing mouse / movement input model.
@@ -467,22 +470,26 @@ fn logical_size(width: u32, height: u32, scale: f64) -> (i32, i32) {
     (l(width), l(height))
 }
 
-/// The GUI (client) size the controller gets (`GC+0x11c/+0x120`) and the device pixels per
-/// GUI unit ([`App::gui_scale`], `Controller::set_back_buffer`), for a back buffer of
-/// `physical` pixels in a window of DPI scale `scale_factor`; `fullscreen` is the resolution
-/// option (`0x0076b1dc`/`0x0076b1e0`) when fullscreen.
+/// Android scales the original 800x600 UI reference uniformly to fit the physical phone
+/// surface. This keeps the original-sized widgets legible while preserving their proportions;
+/// the wider phone aspect ratio simply provides additional horizontal layout space.
 ///
-/// Windowed, the logical client size (the DPI virtualisation of the module doc). Fullscreen,
-/// `resetDevice` 0x004c8940 makes the back buffer, and so the GUI's pixel space, the
-/// resolution option, which the monitor then scales to the screen. The port's back buffer is
-/// the fullscreen window's physical size (a borderless window at the native size, or the
-/// exclusive mode's): the GUI is laid out at the resolution, fitted to the screen (the largest
-/// uniform scale at which the resolution fits, so the GUI fills the screen and is at least the
-/// resolution on both axes), and drawn crisply at that scale.
+/// On desktop, windowed mode uses the DPI-virtualised client size. Fullscreen uses the
+/// resolution option and fits it to the physical window, matching the original's mode scaling.
+fn android_gui_scale(physical: (u32, u32)) -> f64 {
+    let fit_width = f64::from(physical.0) / 800.0;
+    let fit_height = f64::from(physical.1) / 600.0;
+    fit_width.min(fit_height).max(1e-3)
+}
+
 fn gui_layout(physical: (u32, u32), scale_factor: f64, fullscreen: Option<(i32, i32)>) -> ((i32, i32), f64) {
-    let scale = match fullscreen {
-        Some((rx, ry)) if rx > 0 && ry > 0 => (f64::from(physical.0) / f64::from(rx)).min(f64::from(physical.1) / f64::from(ry)),
-        _ => scale_factor,
+    let scale = if cfg!(target_os = "android") {
+        android_gui_scale(physical)
+    } else {
+        match fullscreen {
+            Some((rx, ry)) if rx > 0 && ry > 0 => (f64::from(physical.0) / f64::from(rx)).min(f64::from(physical.1) / f64::from(ry)),
+            _ => scale_factor,
+        }
     }
     .max(1e-3);
     (logical_size(physical.0, physical.1, scale), scale)
@@ -539,6 +546,8 @@ impl App {
             startup_error: None,
             #[cfg(target_os = "android")]
             android_import_started: false,
+            #[cfg(target_os = "android")]
+            ime_allowed: false,
             #[cfg(not(target_os = "android"))]
             gilrs: gilrs::Gilrs::new().ok(),
             touches: HashMap::new(),
@@ -760,6 +769,16 @@ impl App {
         // `frame` 0x004c85f0.
         let dt = frame_dt(self.started, &mut self.last, Instant::now());
         c.update(dt);
+        #[cfg(target_os = "android")]
+        {
+            let wants_ime = c.wants_text_input();
+            if wants_ime != self.ime_allowed {
+                self.ime_allowed = wants_ime;
+                if let Some(window) = self.window.as_ref() {
+                    window.set_ime_allowed(wants_ime);
+                }
+            }
+        }
         // `frame` 0x004c85f0 step 3: the options block against the device's copy.
         let o = c.options;
         let opts = [o.fullscreen, o.resolution_x, o.resolution_y, o.anti_aliasing];
@@ -974,6 +993,13 @@ impl ApplicationHandler for App {
                 };
                 c.on_mouse_wheel(s);
             }
+            // Android IME commits are the text equivalent of WM_CHAR. The game widgets
+            // consume UTF-16 code units, as the original Windows Edit controls did.
+            WindowEvent::Ime(Ime::Commit(text)) => {
+                for unit in text.encode_utf16() {
+                    c.on_char(unit);
+                }
+            }
             // WM_KEYDOWN/WM_KEYUP → slots 2/3, WM_CHAR → slot 5; the DirectInput keys.
             WindowEvent::KeyboardInput { event, .. } => {
                 let PhysicalKey::Code(code) = event.physical_key else { return };
@@ -1006,11 +1032,11 @@ impl ApplicationHandler for App {
                     let s = w.inner_size();
                     (s.width.max(1), s.height.max(1))
                 });
-                let logical_width = f64::from(physical.0) / window_scale.max(1e-3);
-                let logical_height = f64::from(physical.1) / window_scale.max(1e-3);
+                let logical_width = f64::from(physical.0) / scale.max(1e-3);
+                let logical_height = f64::from(physical.1) / scale.max(1e-3);
                 let p = [
-                    touch.location.x / window_scale.max(1e-3),
-                    touch.location.y / window_scale.max(1e-3),
+                    touch.location.x / scale.max(1e-3),
+                    touch.location.y / scale.max(1e-3),
                 ];
                 match touch.phase {
                     winit::event::TouchPhase::Started => {
@@ -1254,6 +1280,14 @@ mod tests {
     /// resolution option, so the GUI (laid out in back-buffer pixels) covers the fraction of
     /// the screen that resolution implies. The port's back buffer is the window's physical
     /// size: the GUI is laid out at the resolution and drawn scaled up to it.
+    #[test]
+    fn android_gui_scale_fits_the_original_reference_to_a_phone() {
+        let scale = android_gui_scale((2340, 1080));
+        assert!((scale - 1.8).abs() < 1e-9);
+        assert_eq!(logical_size(2340, 1080, scale), (1300, 600));
+        assert!((android_gui_scale((1280, 720)) - 1.2).abs() < 1e-9);
+    }
+
     #[test]
     fn fullscreen_gui_is_laid_out_at_the_resolution_option() {
         // Borderless on a Retina panel (3456x2234 pixels, scale 2) at its logical size: the
