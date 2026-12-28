@@ -20,7 +20,7 @@ use cw_world::world::PlayerInfo;
 
 use cw_sim::combat::{CreatureState, apply_hit, apply_passives};
 use cw_sim::physics::move_creature;
-use cw_sim::update::update_creature;
+use cw_sim::update::update_creature_with_scratch;
 use cw_sim::creature::entity_from_spawn;
 use cw_sim::interact::{K, dist_sq, ground_item_record, handle_interacts, static_record, statics_pass, tail};
 
@@ -372,6 +372,7 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
     // The per-creature loop (0x005362e2, id order): a player's queued interactions, then
     // the HP clamp, timers, buffs, regeneration and threat of `update_creature`.
     let ids: Vec<i64> = entities.keys().copied().collect();
+    let mut live_buffs = Vec::new();
     for id in ids {
         // 0x005362ac: the creature's interaction queue (`creature+0x130c`) is dispatched for
         // every creature: a player's client packets, a villager's RandomInteraction uses.
@@ -386,7 +387,7 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
         if !entities.contains_key(&id) {
             continue;
         }
-        if update_creature(world, entities, states, ctx.projectiles, &mut dirty, id, dt, out) {
+        if update_creature_with_scratch(world, entities, states, ctx.projectiles, &mut dirty, id, dt, out, &mut live_buffs) {
             move_creature(world, entities, states, id, dt, out);
         }
         hook(world, entities, states, id);
