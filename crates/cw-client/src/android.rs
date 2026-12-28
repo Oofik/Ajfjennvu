@@ -39,9 +39,9 @@ fn has_game_data_at_or_one_level_below(dir: &Path) -> bool {
     })
 }
 
-/// Launches the system folder picker on Android's UI thread. The Java activity copies the
-/// selected folder and writes a small status file when the import completes.
-fn import_game_folder(android_app: &AndroidApp, data_dir: &Path) -> Result<(), String> {
+/// Launches the system ZIP picker on Android's UI thread. The Java activity extracts the
+/// selected game archive and writes a status file when the import completes.
+fn import_game_zip(android_app: &AndroidApp, data_dir: &Path) -> Result<(), String> {
     let status_path = data_dir.join(".cube-world-import-status");
     let _ = std::fs::remove_file(&status_path);
 
@@ -59,7 +59,7 @@ fn import_game_folder(android_app: &AndroidApp, data_dir: &Path) -> Result<(), S
             let args = [JValue::Object(&path)];
             env.call_method(
                 activity.as_ref(),
-                jni_str!("openGameFolderPicker"),
+                jni_str!("openGameZipPicker"),
                 jni_sig!("(Ljava/lang/String;)V"),
                 &args,
             )?;
@@ -69,9 +69,9 @@ fn import_game_folder(android_app: &AndroidApp, data_dir: &Path) -> Result<(), S
         if let Err(error) = result {
             let _ = std::fs::write(
                 &java_status_path,
-                format!("ERROR:Could not open Android folder picker: {error}"),
+                format!("ERROR:Could not open Android ZIP picker: {error}"),
             );
-            eprintln!("Cube World Alpha: failed to launch folder picker: {error}");
+            eprintln!("Cube World Alpha: failed to launch ZIP picker: {error}");
         }
     }));
 
@@ -90,7 +90,7 @@ fn import_game_folder(android_app: &AndroidApp, data_dir: &Path) -> Result<(), S
                 return Err("The import finished, but required Cube World files are missing.".into());
             }
             if status == "CANCELLED" {
-                return Err("Folder selection was cancelled. Open Cube World Alpha again to retry.".into());
+                return Err("ZIP selection was cancelled. Open Cube World Alpha again and choose Updated Cube World Alpha.zip.".into());
             }
             if let Some(message) = status.strip_prefix("ERROR:") {
                 return Err(message.to_string());
@@ -98,15 +98,41 @@ fn import_game_folder(android_app: &AndroidApp, data_dir: &Path) -> Result<(), S
             return Err(format!("Unexpected game-data import status: {status}"));
         }
         if Instant::now() >= deadline {
-            return Err("The folder picker did not finish. Reopen Cube World Alpha and try again.".into());
+            return Err("The ZIP picker did not finish. Reopen Cube World Alpha and try again.".into());
         }
         std::thread::sleep(Duration::from_millis(250));
     }
 }
 
+
+/// Show a fatal Android startup/import error in the Activity rather than silently exiting.
+pub(crate) fn show_startup_error(android_app: &AndroidApp, message: String) {
+    let app = android_app.clone();
+    android_app.run_on_java_main_thread(Box::new(move || {
+        let jvm = unsafe { JavaVM::from_raw(app.vm_as_ptr() as _) };
+        let result = jvm.attach_current_thread(|env| -> jni::errors::Result<()> {
+            let raw_activity: jni::sys::jobject = app.activity_as_ptr() as _;
+            // SAFETY: AndroidApp owns this global reference for its lifetime.
+            let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw_activity)? };
+            let text = JString::new(env, &message)?;
+            let args = [JValue::Object(&text)];
+            env.call_method(
+                activity.as_ref(),
+                jni_str!("showStartupError"),
+                jni_sig!("(Ljava/lang/String;)V"),
+                &args,
+            )?;
+            Ok(())
+        });
+        if let Err(error) = result {
+            eprintln!("Cube World Alpha: could not show startup error: {error}");
+        }
+    }));
+}
+
 pub fn run(android_app: AndroidApp) -> Result<(), String> {
-    // Use app-specific external storage; the Android folder picker imports the user's own
-    // game-data folder here, so no ADB, root access, or Android/data file-manager access is needed.
+    // Use app-specific storage; the Android ZIP picker imports the user's own archive here,
+    // so no ADB, root access, or Android/data file-manager access is needed.
     let data_dir = android_app
         .external_data_path()
         .or_else(|| android_app.internal_data_path())
@@ -117,7 +143,7 @@ pub fn run(android_app: AndroidApp) -> Result<(), String> {
 
     let game_dir = data_dir.join("game");
     if !has_game_data_at_or_one_level_below(&game_dir) {
-        import_game_folder(&android_app, &data_dir)?;
+        import_game_zip(&android_app, &data_dir)?;
     }
     std::fs::create_dir_all(&game_dir)
         .map_err(|e| format!("cannot create game data directory {}: {e}", game_dir.display()))?;
@@ -129,5 +155,9 @@ pub fn run(android_app: AndroidApp) -> Result<(), String> {
     builder.with_android_app(android_app);
     let event_loop = builder.build().map_err(|e| e.to_string())?;
     let mut app = App::new(Args::default());
-    event_loop.run_app(&mut app).map_err(|e| e.to_string())
+    event_loop.run_app(&mut app).map_err(|e| e.to_string())?;
+    if let Some(error) = app.startup_error.take() {
+        return Err(error);
+    }
+    Ok(())
 }
