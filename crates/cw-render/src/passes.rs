@@ -254,8 +254,35 @@ pub struct ChunkInput {
     pub aabb_max: [i64; 3],
     /// `+0x50`: centre used for the distance key `+0x6c`.
     pub center: [i64; 3],
-    /// `+8`: buffers in list order.
+    /// Shared immutable build returned by the mesh worker; avoids rebuilding a per-buffer
+    /// metadata vector for every render. `None` keeps the compact synthetic-input path for tests.
+    pub build: Option<std::sync::Arc<crate::mesh::ChunkBuild>> ,
+    /// Fallback buffer descriptors for synthetic frame inputs without a mesh build.
     pub buffers: Vec<ChunkBufferInput>,
+}
+
+impl ChunkInput {
+    /// Number of slab buffers represented by this chunk.
+    pub fn buffer_count(&self) -> usize {
+        self.build.as_ref().map_or(self.buffers.len(), |b| b.buffers.len())
+    }
+
+    /// Read the tiny draw descriptor directly from the shared mesh when available.
+    pub fn buffer(&self, index: usize) -> Option<ChunkBufferInput> {
+        if let Some(build) = &self.build {
+            let b = build.buffers.get(index)?;
+            Some(ChunkBufferInput {
+                z_base: b.base_z,
+                vertex_count: b.vertices.len() as u32,
+                opaque_primitives: (b.indices.len() / 3) as u32,
+                water_primitives: (b.indices2.len() / 3) as u32,
+                has_opaque: !b.indices.is_empty(),
+                has_water: !b.indices2.is_empty(),
+            })
+        } else {
+            self.buffers.get(index).copied()
+        }
+    }
 }
 
 /// A dynamic point light gathered by `0x004af353..0x004b0e84`, in the original's order.
@@ -2093,7 +2120,8 @@ pub fn build_frame(inputs: &RenderInputs) -> FrameCommands {
         b.draw.material = material;
         b.draw.light_set = chunk_set_ids[idx];
         b.draw.alpha = 1.0;
-        for (bi, buf) in chunk.buffers.iter().enumerate() {
+        for bi in 0..chunk.buffer_count() {
+            let Some(buf) = chunk.buffer(bi) else { continue };
             if !buf.has_opaque {
                 continue;
             }
@@ -2216,7 +2244,8 @@ pub fn build_frame(inputs: &RenderInputs) -> FrameCommands {
     b.begin(PassKind::Water, (0x004b_a13e, 0x004b_a432), None);
     for &(idx, _) in visible.iter().rev() {
         let chunk = &inputs.chunks[idx];
-        for (bi, buf) in chunk.buffers.iter().enumerate() {
+        for bi in 0..chunk.buffer_count() {
+            let Some(buf) = chunk.buffer(bi) else { continue };
             if !buf.has_water {
                 continue;
             }
@@ -2461,6 +2490,7 @@ mod tests {
                     aabb_min: [(i % 2) as i64 * 32 * FIXED_ONE, (i / 2) as i64 * 32 * FIXED_ONE, 0],
                     aabb_max: [((i % 2) as i64 * 32 + 32) * FIXED_ONE, ((i / 2) as i64 * 32 + 32) * FIXED_ONE, 64 * FIXED_ONE],
                     center: [((i % 2) as i64 * 32 + 16) * FIXED_ONE, ((i / 2) as i64 * 32 + 16) * FIXED_ONE, 32 * FIXED_ONE],
+                    build: None,
                     buffers: vec![ChunkBufferInput {
                         z_base: 0,
                         vertex_count: 8,
