@@ -29,20 +29,49 @@ public final class CubeWorldActivity extends NativeActivity {
     private String importBasePath;
 
     // Called from Rust on Android's UI thread before the native game loop starts.
-    // Android's Storage Access Framework grants temporary read access to the user's own ZIP.
+    // GET_CONTENT is intended for importing a copy of a file into the app. Do not filter by
+    // MIME type here: Samsung My Files and download providers do not always label ZIP files
+    // consistently. The importer validates the actual archive and required game files.
     public void openGameZipPicker(String basePath) {
         importBasePath = basePath;
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("*/*");
-        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
-            "application/zip", "application/x-zip-compressed", "application/octet-stream"
-        });
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        if (basePath == null || basePath.isEmpty()) {
+            writeStatus(basePath, "ERROR:Android did not provide the app storage directory.");
+            return;
+        }
+
+        runOnUiThread(() -> launchGameZipPicker(basePath));
+    }
+
+    private void launchGameZipPicker(String basePath) {
+        Intent getContent = new Intent(Intent.ACTION_GET_CONTENT);
+        getContent.addCategory(Intent.CATEGORY_OPENABLE);
+        getContent.setType("*/*");
+        getContent.putExtra(Intent.EXTRA_LOCAL_ONLY, true);
+        getContent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
         try {
-            startActivityForResult(intent, REQUEST_GAME_ZIP);
-        } catch (ActivityNotFoundException error) {
-            writeStatus(basePath, "ERROR:Android does not provide a file picker.");
+            startActivityForResult(
+                Intent.createChooser(getContent, "Select Updated Cube World Alpha ZIP"),
+                REQUEST_GAME_ZIP
+            );
+            return;
+        } catch (ActivityNotFoundException | SecurityException error) {
+            android.util.Log.w("CubeWorldAlpha", "GET_CONTENT picker unavailable; trying OPEN_DOCUMENT", error);
+        }
+
+        // Fallback for devices whose installed file manager only handles OPEN_DOCUMENT.
+        Intent openDocument = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        openDocument.addCategory(Intent.CATEGORY_OPENABLE);
+        openDocument.setType("*/*");
+        openDocument.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivityForResult(openDocument, REQUEST_GAME_ZIP);
+        } catch (ActivityNotFoundException | SecurityException fallbackError) {
+            String message = "Could not open the Android file picker. "
+                + fallbackError.getClass().getSimpleName() + ": "
+                + (fallbackError.getMessage() == null ? "no details" : fallbackError.getMessage());
+            android.util.Log.e("CubeWorldAlpha", message, fallbackError);
+            writeStatus(basePath, "ERROR:" + message);
         }
     }
 
@@ -68,7 +97,15 @@ public final class CubeWorldActivity extends NativeActivity {
             return;
         }
 
-        final Uri zipUri = data.getData();
+        Uri zipUri = data.getData();
+        if (zipUri == null && data.getClipData() != null && data.getClipData().getItemCount() > 0) {
+            zipUri = data.getClipData().getItemAt(0).getUri();
+        }
+        if (zipUri == null) {
+            writeStatus(basePath, "ERROR:The file picker returned no file.");
+            return;
+        }
+        android.util.Log.i("CubeWorldAlpha", "Selected game archive URI scheme: " + zipUri.getScheme());
         Toast.makeText(this, "Importing Cube World Alpha…", Toast.LENGTH_LONG).show();
         new Thread(() -> {
             String result;
