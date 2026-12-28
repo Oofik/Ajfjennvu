@@ -2,8 +2,8 @@
 //! IDirect3D9 / IDirect3DDevice9 pair of Cube.exe (CreateDevice through IDirect3D9 +0x40,
 //! Present +0x44 in 0x004c85f0, Reset +0x40 in 0x004c8940 on resize / device loss).
 //!
-//! Backends: Vulkan on Windows and Linux, Metal on macOS (the platform's primary modern API);
-//! `WGPU_BACKEND` overrides it (`InstanceDescriptor::with_env`).
+//! Backends: Vulkan on Windows/Linux, Vulkan or OpenGL ES on Android, Metal on macOS;
+//! `WGPU_BACKEND` overrides the defaults (`InstanceDescriptor::with_env`).
 //!
 //! sRGB: the original never converts to or from sRGB. The surface is configured with a
 //! non-sRGB format when the platform offers one; when it only offers sRGB formats, the
@@ -40,11 +40,14 @@ impl std::fmt::Display for GpuError {
 
 impl std::error::Error for GpuError {}
 
-/// Backends to try: Vulkan on Windows/Linux, Metal on macOS, the primary set elsewhere.
+/// Backends to try: Vulkan on desktop, Vulkan with an OpenGL ES fallback on Android,
+/// Metal on Apple platforms, and the platform primary set elsewhere.
 pub fn default_backends() -> wgpu::Backends {
     if cfg!(target_os = "macos") || cfg!(target_os = "ios") {
         wgpu::Backends::METAL
-    } else if cfg!(any(target_os = "windows", target_os = "linux", target_os = "android")) {
+    } else if cfg!(target_os = "android") {
+        wgpu::Backends::VULKAN | wgpu::Backends::GL
+    } else if cfg!(any(target_os = "windows", target_os = "linux")) {
         wgpu::Backends::VULKAN
     } else {
         wgpu::Backends::PRIMARY
@@ -202,13 +205,32 @@ impl<'w> GpuContext<'w> {
     ) -> Result<Self, GpuError> {
         let instance = create_instance();
         let surface = instance.create_surface(target).map_err(GpuError::Surface)?;
-        let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
+        // Phones have one integrated GPU; requesting HighPerformance can select poorly on
+        // some Android drivers. Prefer the low-power adapter there, then try a software/fallback
+        // adapter only when the normal surface-compatible request fails.
+        let power = if cfg!(target_os = "android") {
+            wgpu::PowerPreference::LowPower
+        } else {
+            wgpu::PowerPreference::HighPerformance
+        };
+        let adapter = match block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: power,
             force_fallback_adapter: false,
             compatible_surface: Some(&surface),
             apply_limit_buckets: false,
-        }))
-        .map_err(GpuError::Adapter)?;
+        })) {
+            Ok(adapter) => adapter,
+            Err(primary_error) => {
+                eprintln!("cw-render: primary adapter request failed ({primary_error}); trying fallback adapter");
+                block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                    power_preference: wgpu::PowerPreference::LowPower,
+                    force_fallback_adapter: true,
+                    compatible_surface: Some(&surface),
+                    apply_limit_buckets: false,
+                }))
+                .map_err(GpuError::Adapter)?
+            }
+        };
         let (device, queue) = request_device(&adapter).map_err(GpuError::Device)?;
 
         let caps = surface.get_capabilities(&adapter);
