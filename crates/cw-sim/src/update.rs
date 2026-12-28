@@ -37,8 +37,15 @@ pub fn set_flag(e: &mut EntityData, mask: u16, on: bool) {
 /// The update of one creature from the HP clamp to the start of the movement, in the
 /// original's order. `dt` is the tick's milliseconds. Returns false when the creature is
 /// dead (HP <= 0), which skips the rest of its update (0x0053789b).
-#[allow(clippy::too_many_lines)]
 pub fn update_creature(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, projectiles: &mut Vec<crate::projectile::Projectile>, dirty: &mut BTreeSet<(i32, i32)>, id: i64, dt: i32, out: &mut ServerUpdate) -> bool {
+    let mut live_buffs = Vec::new();
+    update_creature_with_scratch(world, entities, states, projectiles, dirty, id, dt, out, &mut live_buffs)
+}
+
+/// Same creature update with a caller-owned buff scratch vector. The world-tick loop reuses one
+/// buffer across its id-ordered creature updates, avoiding an allocation for every creature.
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+pub fn update_creature_with_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, projectiles: &mut Vec<crate::projectile::Projectile>, dirty: &mut BTreeSet<(i32, i32)>, id: i64, dt: i32, out: &mut ServerUpdate, live: &mut Vec<Buff>) -> bool {
     let dt_f = dt as f32;
     let (hostile, stun) = {
         let e = entities.get_mut(&id).expect("creature");
@@ -134,7 +141,10 @@ pub fn update_creature(world: &mut World, entities: &mut BTreeMap<i64, EntityDat
     // creatureAttack 0x004cfd50, `modes::active_buff_effect`); expired buffs go. The effects
     // run in list order after the durations, as the loop interleaves them in the original;
     // nothing an effect does reaches this creature's buff list.
-    let mut live: Vec<Buff> = Vec::with_capacity(st.buffs.len());
+    live.clear();
+    if live.capacity() < st.buffs.len() {
+        live.reserve(st.buffs.len());
+    }
     st.buffs.retain_mut(|b| {
         let d = i32_at(b, 8).wrapping_sub(dt);
         w32(b, 8, d as u32);
