@@ -264,10 +264,9 @@ pub fn creature_pass_with(
         out.creature_extras.extend(airship_draw(ctx, a));
     }
     // 0x004b3801..0x004b3990.
-    let order = creature_list(ctx);
-    out.creature_order = order.clone();
+    out.creature_order = creature_list(ctx);
     // 0x004b39e0..0x004b76be.
-    for &id in &order {
+    for &id in &out.creature_order {
         let Some(e) = ctx.entities.get(&id) else { continue };
         let st = ctx.states.get(&id);
         // 0x004b39ee: `comiss 0, hp; jb alive` (NaN is alive).
@@ -280,7 +279,7 @@ pub fn creature_pass_with(
     }
     // 0x004b76c4..0x004b7db6.
     if inp.show_paths {
-        path_debug(ctx, &order, &mut out.creature_extras);
+        path_debug(ctx, &out.creature_order, &mut out.creature_extras);
     }
 }
 
@@ -304,7 +303,7 @@ pub fn airship_draw(ctx: &SceneCtx, a: &Airship) -> Option<ModelDraw> {
 /// `a.dist > b.dist`).
 pub fn creature_list(ctx: &SceneCtx) -> Vec<i64> {
     let cam = ctx.gc.camera.position;
-    let mut list: Vec<(i64, f32)> = Vec::new();
+    let mut list: Vec<(i64, f32)> = Vec::with_capacity(ctx.entities.len());
     for (&id, e) in ctx.entities {
         let d = length_sq(float_from_fixed(sub3(render_pos(ctx, id, e), cam)));
         list.push((id, d));
