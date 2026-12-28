@@ -6,7 +6,7 @@ This branch adds an Android NativeActivity entry point for the Rust client. The 
 ## Requirements
 
 - Android 10 (API 29) or newer.
-- ARM64 device with Vulkan level 1 support.
+- ARM64 Android device with Vulkan or a supported OpenGL ES backend.
 - Rust stable with the `aarch64-linux-android` target.
 - Android SDK Platform 30 and Build-Tools 30.0.3.
 - Android NDK 27.2.12479018.
@@ -23,7 +23,7 @@ folder (the SDK folder's `ndk/27.2.12479018` subdirectory).
 
 ## Build an APK
 
-Clone this branch and build a **debug APK** (no personal release keystore is needed):
+Clone this branch and build a **debug-signed APK** (no personal release keystore is needed):
 
 ```sh
 git clone --branch android-port https://github.com/Oofik/Ajfjennvu.git
@@ -33,12 +33,12 @@ cargo install cargo-apk --locked
 cargo apk build -p cw-client
 ```
 
-The default development profile uses the standard Android debug keystore; cargo-apk can
-create it when it does not exist. A release build requires a separately configured release
-keystore and should only be used when preparing a distributable release.
+The default development profile uses the Android debug keystore; cargo-apk creates it when
+it does not exist. The CI workflow strips native debug symbols to keep the APK considerably
+smaller while retaining debug-key signing for straightforward sideloading.
 
-The APK is written under Cargo's `target` directory. GitHub Actions also builds a debug APK
-for pushes to the `android-port` branch and uploads it as the
+The APK is written under Cargo's `target` directory. GitHub Actions builds a compact,
+debug-signed APK for pushes to the `android-port` branch and uploads it as the
 `cubeworldalpha-android-apk` workflow artifact.
 
 ## Game data
