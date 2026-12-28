@@ -468,13 +468,13 @@ impl Controller {
         options.load(game_dir.join(OPTIONS_FILE));
         #[cfg(target_os = "android")]
         {
-            // Phone-friendly defaults/limits. Keep the desktop configuration untouched and
-            // avoid carrying an expensive desktop MSAA/render-distance setting onto mobile.
-            options.anti_aliasing = 0;
-            options.render_distance = options.render_distance.clamp(25, 35);
-            options.min_time_step = options.min_time_step.max(16);
+            // 0/1 in copied desktop options.cfg files both migrate to High. The selected
+            // Android tier then controls the chunk vertex budget, AA and frame pacing.
+            let previous_quality = options.fullscreen;
+            options.set_mobile_quality(previous_quality);
             eprintln!(
-                "cw-client: Android performance preset: render distance {}, AA disabled, frame floor {} ms",
+                "cw-client: Android quality {:?}: render distance {}, AA disabled, {} ms frame floor",
+                match options.fullscreen { 2 => "Medium", 3 => "Low", 4 => "Very Low", _ => "High" },
                 options.render_distance,
                 options.min_time_step
             );
