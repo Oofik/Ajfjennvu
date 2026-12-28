@@ -263,6 +263,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         self.cached_size = Some((width, height));
         self.cached_stick = self.stick;
     }
+}
 
 struct MeshBuilder {
     width: f32,
