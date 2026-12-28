@@ -441,7 +441,7 @@ pub fn default_game_dir() -> PathBuf {
             return found;
         }
         eprintln!(
-            "cw-client: game data not found; extract the Alpha ZIP into              Android/data/com.oofik.cubeworldalpha/files/game/ (the outer folder is allowed)"
+            "cw-client: game data not found; extract the Alpha ZIP into Android/data/com.oofik.cubeworldalpha/files/game/ (the outer folder is allowed)"
         );
         return g;
     }
