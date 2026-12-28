@@ -1,5 +1,5 @@
-//! Android touch HUD: translucent circular controls inspired by mobile action-game layouts.
-//! This is an overlay only; it deliberately does not change the game's attack or skill logic.
+//! Android touch HUD: translucent control rings with the original game icons supplied by the GUI.
+//! Touch hit regions are shared with the event handler so the rendered buttons and input agree.
 
 use std::mem::size_of;
 
@@ -11,6 +11,117 @@ use cw_render::gpu::overlay::{OverlayPass, OverlayTarget};
 struct Vertex {
     position: [f32; 2],
     color: [f32; 4],
+}
+
+/// A touch target in the mobile combat cluster.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TouchButton {
+    Attack,
+    Skill1,
+    Skill2,
+    Skill3,
+    Potion,
+}
+
+#[derive(Clone, Copy)]
+struct ControlLayout {
+    stick: [f32; 2],
+    stick_radius: f32,
+    attack: [f32; 2],
+    attack_radius: f32,
+    actions: [[f32; 2]; 4],
+    action_radius: f32,
+}
+
+fn control_layout(width: f32, height: f32) -> ControlLayout {
+    let w = width.max(1.0);
+    let h = height.max(1.0);
+    let attack_radius = (h * 0.105).min(w * 0.24).clamp(44.0, 98.0);
+    let action_radius = (h * 0.045).min(w * 0.10).clamp(24.0, 48.0);
+    let attack = [
+        (w * 0.83).min(w - attack_radius - 10.0).max(attack_radius + 10.0),
+        (h * 0.81).min(h - attack_radius - 10.0).max(attack_radius + 10.0),
+    ];
+    let offsets = [
+        [-1.60, -1.25],
+        [-0.65, -1.90],
+        [0.35, -1.90],
+        [1.30, -1.25],
+    ];
+    let actions = offsets.map(|[x, y]| [
+        (attack[0] + x * action_radius).clamp(action_radius + 5.0, w - action_radius - 5.0),
+        (attack[1] + y * action_radius).clamp(action_radius + 5.0, h - action_radius - 5.0),
+    ]);
+    ControlLayout {
+        stick: [w * 0.15, h * 0.805],
+        stick_radius: (h * 0.112).clamp(58.0, 124.0),
+        attack,
+        attack_radius,
+        actions,
+        action_radius,
+    }
+}
+
+/// Map a logical-pixel touch to the same circles that the overlay draws.
+pub fn touch_button_at(x: f64, y: f64, width: f64, height: f64) -> Option<TouchButton> {
+    let l = control_layout(width as f32, height as f32);
+    let near = |center: [f32; 2], radius: f32| {
+        let dx = x as f32 - center[0];
+        let dy = y as f32 - center[1];
+        dx * dx + dy * dy <= radius * radius * 1.2
+    };
+    for (index, center) in l.actions.iter().enumerate() {
+        if near(*center, l.action_radius) {
+            return Some(match index {
+                0 => TouchButton::Skill1,
+                1 => TouchButton::Skill2,
+                2 => TouchButton::Skill3,
+                _ => TouchButton::Potion,
+            });
+        }
+    }
+    near(l.attack, l.attack_radius).then_some(TouchButton::Attack)
+}
+
+fn place_scaled(gui: &mut cw_ui::widget::Gui, node: usize, center: [f32; 2], scale: f32) {
+    let pivot = gui.nodes[node].pivot;
+    gui.nodes[node].translation = glam::Vec2::new(center[0] - pivot.x, center[1] - pivot.y);
+    let mut deformation = glam::Mat4::IDENTITY.to_cols_array();
+    deformation[0] = scale;
+    deformation[5] = scale;
+    gui.nodes[node].deformation = deformation;
+    gui.nodes[node].deform_dirty = true;
+    gui.nodes[node].visible = true;
+}
+
+/// Reposition the already-loaded quick-slot nodes, preserving their data3.db skill textures.
+/// Slot 0/1 are the tap/hold attack icons; slots 2/3/4 and the Q item node are the four actions.
+pub fn layout_game_ui(ui: &mut crate::ui::GameUi, screen: [f32; 2]) {
+    let l = control_layout(screen[0], screen[1]);
+    let slots = [
+        ui.m.quick_slots.get(0).copied(),
+        ui.m.quick_slots.get(1).copied(),
+        ui.m.quick_slots.get(2).copied(),
+        ui.m.quick_slots.get(3).copied(),
+        ui.m.quick_slots.get(4).copied(),
+        ui.m.quick_slots.get(5).copied(),
+        ui.m.quick_slots.get(6).copied(),
+    ];
+    let gui = &mut ui.gui;
+    if let Some(n) = slots[0] {
+        place_scaled(gui, n, [l.attack[0] - l.action_radius * 0.34, l.attack[1]], 0.86);
+    }
+    if let Some(n) = slots[1] {
+        place_scaled(gui, n, [l.attack[0] + l.action_radius * 0.34, l.attack[1]], 0.86);
+    }
+    for (index, slot_index) in [2usize, 3, 4, 6].into_iter().enumerate() {
+        if let Some(n) = slots[slot_index] {
+            place_scaled(gui, n, l.actions[index], 0.82);
+        }
+    }
+    if let Some(n) = slots[5] {
+        gui.nodes[n].visible = false;
+    }
 }
 
 #[derive(Default)]
@@ -124,74 +235,34 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     fn rebuild(&mut self, width: u32, height: u32) {
         let w = width as f32;
         let h = height as f32;
+        let l = control_layout(w, h);
         let mut mesh = MeshBuilder {
-            width: w,
-            height: h,
+            width: w.max(1.0),
+            height: h.max(1.0),
             vertices: Vec::with_capacity(900),
         };
 
-        // Bottom-left virtual joystick.
-        let joy_x = w * 0.15;
-        let joy_y = h * 0.805;
-        let joy_r = (h * 0.112).clamp(58.0, 124.0);
-        mesh.button(joy_x, joy_y, joy_r);
+        // Left virtual joystick.
+        mesh.button(l.stick[0], l.stick[1], l.stick_radius);
         let stick_x = self.stick[0] as f32 / 32767.0;
         let stick_y = self.stick[1] as f32 / 32767.0;
-        let knob_x = joy_x + stick_x * joy_r * 0.40;
-        let knob_y = joy_y - stick_y * joy_r * 0.40;
-        mesh.disc(knob_x, knob_y, joy_r * 0.34, [0.26, 0.18, 0.12, 0.76], 32);
-        mesh.ring(knob_x, knob_y, joy_r * 0.34, 2.2, [0.96, 0.70, 0.43, 0.92], 32);
-        mesh.disc(knob_x, knob_y, joy_r * 0.075, [1.0, 0.83, 0.62, 0.72], 20);
+        let knob_x = l.stick[0] + stick_x * l.stick_radius * 0.40;
+        let knob_y = l.stick[1] - stick_y * l.stick_radius * 0.40;
+        mesh.disc(knob_x, knob_y, l.stick_radius * 0.34, [0.26, 0.18, 0.12, 0.76], 32);
+        mesh.ring(knob_x, knob_y, l.stick_radius * 0.34, 2.2, [0.96, 0.70, 0.43, 0.92], 32);
+        mesh.disc(knob_x, knob_y, l.stick_radius * 0.075, [1.0, 0.83, 0.62, 0.72], 20);
 
-        // Large right-side claw button, with a compact row of auxiliary action circles
-        // to its left. This follows the thumb-zone composition of The Wolf's mobile HUD.
-        let attack_x = w * 0.895;
-        let attack_y = h * 0.805;
-        let attack_r = (h * 0.096).clamp(50.0, 106.0);
-        mesh.button(attack_x, attack_y, attack_r);
-        for i in 0..3 {
-            let offset = i as f32 - 1.0;
-            let x = attack_x + offset * attack_r * 0.27;
-            mesh.line(
-                [x - attack_r * 0.13, attack_y + attack_r * 0.28],
-                [x + attack_r * 0.10, attack_y - attack_r * 0.29],
-                attack_r * 0.075,
-                [1.0, 0.78, 0.56, 0.96],
-            );
+        // These are only translucent button backplates. The attack and skill artwork itself
+        // is the original icon texture already rendered by the game's GUI.
+        mesh.button(l.attack[0], l.attack[1], l.attack_radius);
+        for center in l.actions {
+            mesh.button(center[0], center[1], l.action_radius);
         }
-
-        let small_r = (h * 0.048).clamp(28.0, 54.0);
-        let skill_x = w * 0.635;
-        let skill_y = h * 0.835;
-        mesh.button(skill_x, skill_y, small_r);
-        mesh.line(
-            [skill_x - small_r * 0.20, skill_y + small_r * 0.30],
-            [skill_x + small_r * 0.12, skill_y - small_r * 0.05],
-            small_r * 0.12,
-            [0.96, 0.73, 0.49, 0.94],
-        );
-        mesh.line(
-            [skill_x + small_r * 0.12, skill_y - small_r * 0.05],
-            [skill_x - small_r * 0.02, skill_y - small_r * 0.02],
-            small_r * 0.12,
-            [0.96, 0.73, 0.49, 0.94],
-        );
-
-        let utility_x = w * 0.725;
-        let utility_y = h * 0.835;
-        mesh.button(utility_x, utility_y, small_r);
-        mesh.paw(utility_x, utility_y, small_r);
-
-        let guard_x = w * 0.815;
-        let guard_y = h * 0.835;
-        mesh.button(guard_x, guard_y, small_r);
-        mesh.shield(guard_x, guard_y, small_r);
 
         self.vertices = mesh.vertices;
         self.cached_size = Some((width, height));
         self.cached_stick = self.stick;
     }
-}
 
 struct MeshBuilder {
     width: f32,
@@ -259,7 +330,7 @@ impl MeshBuilder {
     }
 
     fn button(&mut self, cx: f32, cy: f32, radius: f32) {
-        self.disc(cx, cy, radius, [0.025, 0.020, 0.017, 0.60], 48);
+        self.disc(cx, cy, radius, [0.025, 0.020, 0.017, 0.34], 48);
         self.ring(cx, cy, radius, (radius * 0.045).max(2.0), [0.93, 0.65, 0.40, 0.93], 48);
         self.ring(cx, cy, radius * 0.82, (radius * 0.014).max(1.0), [0.76, 0.54, 0.37, 0.44], 48);
     }
