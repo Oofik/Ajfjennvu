@@ -426,6 +426,8 @@ pub struct App {
     window: Option<Arc<Window>>,
     controller: Option<Controller>,
     sink: Option<Box<dyn FrameSink>>,
+    /// Fatal Android startup error surfaced to the Java Activity after the event loop exits.
+    startup_error: Option<String>,
     #[cfg(not(target_os = "android"))]
     gilrs: Option<gilrs::Gilrs>,
     /// Active touch points translated into the existing mouse / movement input model.
@@ -531,6 +533,7 @@ impl App {
             window: None,
             controller: None,
             sink: None,
+            startup_error: None,
             #[cfg(not(target_os = "android"))]
             gilrs: gilrs::Gilrs::new().ok(),
             touches: HashMap::new(),
@@ -809,6 +812,7 @@ impl ApplicationHandler for App {
             Ok(w) => Arc::new(w),
             Err(e) => {
                 eprintln!("cw-client: cannot create the window: {e}");
+                self.startup_error = Some(format!("Cannot create the game window: {e}"));
                 el.exit();
                 return;
             }
@@ -828,6 +832,7 @@ impl ApplicationHandler for App {
                 // A blank native window looks like a frozen blue screen. On Android, fail
                 // explicitly instead of continuing with a sink that cannot draw anything.
                 if cfg!(target_os = "android") {
+                    self.startup_error = Some(format!("GPU initialization failed: {e}"));
                     el.exit();
                     return;
                 }
