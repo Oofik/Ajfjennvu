@@ -239,6 +239,22 @@ impl Options {
     /// The resolution pair (0x004d4cb0 / 0x004d4d20) steps an index into the display-mode list
     /// and is left to the widget, which owns that list.
     pub fn step(&mut self, key: OptionKey, right: bool) {
+        #[cfg(target_os = "android")]
+        if key == OptionKey::Fullscreen {
+            let next = match (self.fullscreen, right) {
+                (0 | 1, true) => 2,
+                (0 | 1, false) => 4,
+                (2, true) => 3,
+                (2, false) => 0,
+                (3, true) => 4,
+                (3, false) => 2,
+                (4, true) => 0,
+                (4, false) => 3,
+                _ => 0,
+            };
+            self.set_mobile_quality(next);
+            return;
+        }
         // The floors are `cmovs` (below zero) or `cmovl` (below the bound), the caps `cmovg`.
         fn down(v: &mut i32, by: i32, floor: i32) {
             *v = v.wrapping_sub(by);
@@ -257,10 +273,11 @@ impl Options {
             *v = v.wrapping_add(1) % 2;
         }
         match (key, right) {
+            #[cfg(not(target_os = "android"))]
             (OptionKey::Fullscreen, _) => toggle_mod(&mut self.fullscreen),
             (OptionKey::AntiAliasing, false) => down(&mut self.anti_aliasing, 1, 0),
             (OptionKey::AntiAliasing, true) => up(&mut self.anti_aliasing, 1, 2),
-            (OptionKey::RenderDistance, false) => down(&mut self.render_distance, 5, 25),
+            (OptionKey::RenderDistance, false) => down(&mut self.render_distance, 5, if cfg!(target_os = "android") { 5 } else { 25 }),
             (OptionKey::RenderDistance, true) => up(&mut self.render_distance, 5, 100),
             (OptionKey::SoundVolume, false) => down(&mut self.sound_volume, 10, 0),
             (OptionKey::SoundVolume, true) => up(&mut self.sound_volume, 10, 100),
@@ -277,6 +294,24 @@ impl Options {
             (OptionKey::Language, false) => self.language = self.language.wrapping_sub(1),
             (OptionKey::Language, true) => self.language = self.language.wrapping_add(1),
         }
+    }
+
+    /// Android's four mobile quality profiles. The existing fullscreen slot stores the
+    /// selection so the original options.cfg format remains unchanged; legacy 0/1 values
+    /// both migrate to High. Very Low uses 10% of the original default chunk vertex budget.
+    #[cfg(target_os = "android")]
+    pub fn set_mobile_quality(&mut self, quality: i32) {
+        let quality = match quality { 2 | 3 | 4 => quality, _ => 0 };
+        self.fullscreen = quality;
+        let (distance, frame_ms) = match quality {
+            2 => (25, 22), // Medium: about 45 FPS, half the default mesh budget.
+            3 => (15, 33), // Low: about 30 FPS, 30% of the default mesh budget.
+            4 => (5, 50),  // Very Low: about 20 FPS, 10% of the default mesh budget.
+            _ => (35, 16), // High: current Android rendering preset.
+        };
+        self.anti_aliasing = 0;
+        self.render_distance = distance;
+        self.min_time_step = frame_ms;
     }
 
     /// The "FPS Limit" value text of `OptionsWidget::update` 0x004d0230 (0x004d3160..): "none"
