@@ -50,10 +50,9 @@ public final class CubeWorldActivity extends NativeActivity {
         getContent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
 
         try {
-            startActivityForResult(
-                Intent.createChooser(getContent, "Select Updated Cube World Alpha ZIP"),
-                REQUEST_GAME_ZIP
-            );
+            // ACTION_GET_CONTENT already launches the system file picker. Wrapping it in
+            // another chooser can put an unnecessary app-selection screen in front of it.
+            startActivityForResult(getContent, REQUEST_GAME_ZIP);
             return;
         } catch (ActivityNotFoundException | SecurityException error) {
             android.util.Log.w("CubeWorldAlpha", "GET_CONTENT picker unavailable; trying OPEN_DOCUMENT", error);
@@ -92,7 +91,7 @@ public final class CubeWorldActivity extends NativeActivity {
         }
 
         final String basePath = importBasePath;
-        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+        if (resultCode != RESULT_OK || data == null) {
             writeStatus(basePath, "CANCELLED");
             return;
         }
