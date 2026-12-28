@@ -51,6 +51,10 @@ of its quirks, but work is underway on a fork of this project with a modernized 
 many bug fixes and balancing changes, and more game features. Essentially a spiritual
 continuation of the original Cube World that my 10 year old self would have enjoyed.
 
+## Android port
+
+An experimental ARM64 Android build is being developed on the `android-port` branch. See [ANDROID.md](ANDROID.md) for build instructions, data-file setup, and current touchscreen controls. The APK does not include the original game data; provide files from your own copy of the July 23, 2013 Alpha.
+
 ## License
 
 This project is licensed under [PolyForm Noncommercial License 1.0.0](LICENSE).
