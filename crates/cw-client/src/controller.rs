@@ -2683,15 +2683,11 @@ impl Controller {
     fn pose_creatures(&mut self, entities: &BTreeMap<i64, EntityData>, states: &BTreeMap<i64, CreatureState>, order: &[i64], body_materials: &BTreeMap<i64, [f32; 4]>, extras: &mut Vec<ModelDraw>) -> Vec<CreatureInput> {
         let mut out = Vec::with_capacity(body_materials.len());
         for &id in order {
-            let Some(e) = entities.get(&id) else { continue };
-            // 0x004b39ee / 0x004b4e5b: a dead creature (and, on a white-cleared frame, anyone
-            // but the player) is not posed or drawn; its pose state is left untouched.
-            if !scene::creatures::body_drawn(e, id, self.player.id, self.scene.white_clear) {
-                continue;
-            }
-            // The creature pass has already applied the exact frustum/range test. The original
-            // only builds a pose when that pass marked the body as drawable.
+            // The creature pass inserts a material only after HP, frustum/range and white-clear
+            // tests have all passed. This is the exact body-draw list, so reject culled/dead
+            // creatures before even looking them up in the entity and state maps.
             let Some(&color) = body_materials.get(&id) else { continue };
+            let Some(e) = entities.get(&id) else { continue };
             let st = states.get(&id);
             let (guard, haste) = cw_sim::util::guard_haste(states, id);
             let walk = self.walk.get(&id).copied().unwrap_or_default();
