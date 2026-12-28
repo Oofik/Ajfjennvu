@@ -28,7 +28,7 @@ Clone this branch and build a **debug-signed APK** (no personal release keystore
 ```sh
 git clone --branch android-port https://github.com/Oofik/Ajfjennvu.git
 cd Ajfjennvu
-rustup target add aarch64-linux-android
+rustup target add aarch64-linux-android x86_64-linux-android
 cargo install cargo-apk2 --locked --version 1.7.0
 cargo apk2 build -p cw-client --lib
 ```
@@ -39,8 +39,10 @@ The CI workflow builds a compact, debug-signed APK and uploads it as the
 ## Game data
 
 The application deliberately does not bundle proprietary game files. On first launch, when
-the required files are not already installed, Android's system file picker opens. Select
-**Updated Cube World Alpha.zip** from Downloads. The app extracts the archive into its
+the required files are not already installed, Android opens its system file picker using
+the file-import action. Select **Updated Cube World Alpha.zip** from Downloads. The picker
+does not filter by file MIME type because some file providers mislabel ZIP archives; the
+importer validates the ZIP contents after selection. The app extracts the archive into its
 app-specific storage and starts the game automatically; do not extract the ZIP first.
 
 The importer checks for `start.plx`, `gui.plx`, `cursor.plx`, `data1.db`, and `data3.db`
