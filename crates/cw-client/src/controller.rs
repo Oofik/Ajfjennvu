@@ -391,22 +391,69 @@ pub struct Controller {
     pub game_dir: PathBuf,
 }
 
-/// The game folder: `CW_GAME_DIR`, else `game` under the working directory, else the working
-/// directory (the original runs from its own folder).
+/// Whether a directory contains the minimum client data set needed for the start screen
+/// and model/texture loading. Windows executables and DLLs are deliberately not required.
+fn has_game_data(dir: &Path) -> bool {
+    [
+        "start.plx",
+        "gui.plx",
+        "cursor.plx",
+        "data1.db",
+        "data3.db",
+    ]
+    .iter()
+    .all(|name| dir.join(name).is_file())
+}
+
+/// Find game data either directly in `root` or one directory below it. The official archive
+/// has an outer `Updated Cube World Alpha/` directory, which file managers commonly preserve
+/// when extracting into Android/data/.../files/game.
+fn game_dir_at_or_one_level_below(root: &Path) -> Option<PathBuf> {
+    if has_game_data(root) {
+        return Some(root.to_path_buf());
+    }
+    let mut children: Vec<PathBuf> = std::fs::read_dir(root)
+        .ok()?
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            entry.file_type().ok()?.is_dir().then(|| entry.path())
+        })
+        .collect();
+    children.sort();
+    children.into_iter().find(|dir| has_game_data(dir))
+}
+
+/// The game folder: `CW_GAME_DIR`, else `game` under the working directory, else the
+/// workspace's `game` directory on desktop. Android checks the app's data folder and accepts
+/// the archive's optional one-level wrapper directory.
 pub fn default_game_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("CW_GAME_DIR") {
-        return PathBuf::from(d);
+        let path = PathBuf::from(d);
+        return game_dir_at_or_one_level_below(&path).unwrap_or(path);
     }
     let g = PathBuf::from("game");
-    if g.join("start.plx").exists() {
+    if let Some(found) = game_dir_at_or_one_level_below(&g) {
+        return found;
+    }
+    #[cfg(target_os = "android")]
+    {
+        if let Some(found) = game_dir_at_or_one_level_below(Path::new(".")) {
+            return found;
+        }
+        eprintln!(
+            "cw-client: game data not found; extract the Alpha ZIP into              Android/data/com.oofik.cubeworldalpha/files/game/ (the outer folder is allowed)"
+        );
         return g;
     }
-    // The workspace layout: crates/cw-client → ../../game.
-    let w = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../game");
-    if w.join("start.plx").exists() {
-        return w;
+    #[cfg(not(target_os = "android"))]
+    {
+        // The workspace layout: crates/cw-client → ../../game.
+        let w = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../game");
+        if w.join("start.plx").exists() {
+            return w;
+        }
+        PathBuf::from(".")
     }
-    PathBuf::from(".")
 }
 
 impl Controller {
