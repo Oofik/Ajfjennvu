@@ -44,7 +44,7 @@ impl std::error::Error for GpuError {}
 pub fn default_backends() -> wgpu::Backends {
     if cfg!(target_os = "macos") || cfg!(target_os = "ios") {
         wgpu::Backends::METAL
-    } else if cfg!(any(target_os = "windows", target_os = "linux")) {
+    } else if cfg!(any(target_os = "windows", target_os = "linux", target_os = "android")) {
         wgpu::Backends::VULKAN
     } else {
         wgpu::Backends::PRIMARY
