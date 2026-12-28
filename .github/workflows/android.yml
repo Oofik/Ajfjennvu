@@ -36,13 +36,16 @@ jobs:
       - name: Install cargo-apk
         run: cargo install cargo-apk --locked
 
-      - name: Build debug APK
+      - name: Build compact debug-signed APK
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_DEV_STRIP: "symbols"
         run: cargo apk build -p cw-client --lib
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: cubeworldalpha-android-apk
-          path: target/**/*.apk
+          path: target/debug/apk/CubeWorldAlpha.apk
           if-no-files-found: error
           retention-days: 14
