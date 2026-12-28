@@ -1124,8 +1124,9 @@ impl ApplicationHandler for App {
                 }
             }
             // Touch controls: menus use a tap-to-click pointer; in-world play uses a
-            // left virtual stick, right-side camera drag, attack taps and an upper-right
-            // skill tap. Coordinates are kept in the GUI's logical pixel space.
+            // left virtual stick, right-side camera drag, a tap/hold attack button, and
+            // the four action buttons. The combat hit-test uses physical viewport pixels;
+            // pointer and joystick motion remain in the GUI's logical pixel space.
             WindowEvent::Touch(touch) => {
                 let physical = self.window.as_ref().map_or((1u32, 1u32), |w| {
                     let s = w.inner_size();
