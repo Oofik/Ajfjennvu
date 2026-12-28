@@ -66,7 +66,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("mobile touch HUD layout"),
             bind_group_layouts: &[],
-            push_constant_ranges: &[],
+            immediate_size: 0,
         });
         const ATTRIBUTES: [wgpu::VertexAttribute; 2] = [
             wgpu::VertexAttribute {
