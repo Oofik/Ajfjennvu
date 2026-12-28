@@ -3251,4 +3251,31 @@ mod tests {
         assert_eq!(p.draws[0].origin, 0x004a_e21b);
         assert_eq!(p.clear.unwrap().depth, Some(1.0));
     }
+    #[test]
+    fn chunk_inputs_read_real_slab_metadata_without_copying_descriptors() {
+        let build = std::sync::Arc::new(crate::mesh::ChunkBuild {
+            buffers: vec![crate::mesh::ChunkMesh {
+                base_z: 12,
+                indices: vec![0, 1, 2],
+                indices2: vec![3, 4, 5, 6, 7, 8],
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let input = ChunkInput { build: Some(build), ..ChunkInput::default() };
+        assert_eq!(input.buffer_count(), 1);
+        assert_eq!(
+            input.buffer(0),
+            Some(ChunkBufferInput {
+                z_base: 12,
+                vertex_count: 0,
+                opaque_primitives: 1,
+                water_primitives: 2,
+                has_opaque: true,
+                has_water: true,
+            })
+        );
+        assert_eq!(input.buffer(1), None);
+    }
+
 }
