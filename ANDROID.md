@@ -1,7 +1,7 @@
 # Android port (experimental)
 
 This branch adds an Android NativeActivity entry point for the Rust client. The target is
-64-bit ARM Android using winit 0.30 and wgpu's Vulkan backend.
+64-bit ARM Android using winit 0.30 and wgpu's Vulkan/OpenGL ES backends.
 
 ## Requirements
 
@@ -51,10 +51,27 @@ own Alpha game folder into:
 Android/data/com.oofik.cubeworldalpha/files/game/
 ```
 
-The folder must contain at least the original `start.plx`, `data1.db`, `data2.db`,
-and the other data directories/files from the same Alpha build. Restart the app after
-copying the files. The app reads from this app-specific directory, not from arbitrary
-shared-storage paths.
+Extract the ZIP (do not just copy the ZIP file) into this directory. The app accepts either
+of these layouts:
+
+```text
+files/game/start.plx
+files/game/data1.db
+...
+```
+
+or the archive's original outer folder:
+
+```text
+files/game/Updated Cube World Alpha/start.plx
+files/game/Updated Cube World Alpha/data1.db
+...
+```
+
+The app searches one directory level below `game` for the expected data files. The Android
+port uses the `.plx` files and `.db`/resource files; `Cube.exe`, `Server.exe`, and the
+Windows `.dll` files are not run on Android. Restart the app after extracting the archive.
+The app reads from this app-specific directory, not from arbitrary shared-storage paths.
 
 ## Touch controls
 
