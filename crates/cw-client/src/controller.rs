@@ -2456,7 +2456,7 @@ impl Controller {
                     aabb_max: b.bounds_max,
                     center: chunk_center(b),
                     distance_key: self.chunk_keys[i],
-                    props: b.props.clone(),
+                    build: Some(Arc::clone(b)),
                 },
                 _ => SceneChunk { coords: coords.unwrap_or([-1, -1]), distance_key: self.chunk_keys[i], ..SceneChunk::default() },
             })
