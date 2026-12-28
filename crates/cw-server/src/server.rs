@@ -315,11 +315,12 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
         ctx.clock.play_ms
     };
     world.players = players_of(entities);
-    let players = world.players.clone();
+    let player_count = world.players.len();
     // The original keeps the zones around players in a `std::set<Zone*>`, ordered by address;
     // coordinate order stands in for it.
     let mut active: BTreeSet<(i32, i32)> = BTreeSet::new();
-    for p in &players {
+    for player_index in 0..player_count {
+        let p = world.players[player_index].clone();
         let (zx, zy) = (zone_of(p.pos[0]), zone_of(p.pos[1]));
         for x in zx - 1..=zx + 1 {
             for y in zy - 1..=zy + 1 {
