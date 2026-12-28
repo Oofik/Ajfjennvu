@@ -56,7 +56,7 @@ jobs:
           import re
           from pathlib import Path
           text = Path("/tmp/cw-readelf.txt").read_text()
-          alignments = [int(value, 16) for value in re.findall(r"^\\s*LOAD\\s+.*?\\s+(0x[0-9a-fA-F]+)\\s*$", text, re.M)]
+          alignments = [int(value, 16) for value in re.findall(r"^\s*LOAD\s+.*?\s+(0x[0-9a-fA-F]+)\s*$", text, re.M)]
           if not alignments:
               raise SystemExit("No ELF LOAD segments found")
           if any(value < 16384 for value in alignments):
@@ -68,6 +68,33 @@ jobs:
           "$ZIPALIGN" -c -P 16 -v 4 target/debug/apk/CubeWorldAlpha.apk
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           "$APKSIGNER" verify --verbose target/debug/apk/CubeWorldAlpha.apk
+
+      - name: Android 16 emulator smoke test for first-launch picker
+        run: |
+          set -euo pipefail
+          sdkmanager "emulator" "system-images;android-36;google_apis;x86_64"
+          echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force --name cw-api36 --package "system-images;android-36;google_apis;x86_64" --device pixel_2
+          nohup "$ANDROID_HOME/emulator/emulator" -avd cw-api36 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/cw-emulator.log 2>&1 &
+          adb wait-for-device
+          for attempt in $(seq 1 60); do
+            booted="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
+            if [ "$booted" = "1" ]; then break; fi
+            sleep 5
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          adb install -r target/debug/apk/CubeWorldAlpha.apk
+          adb shell am start -W -n com.oofik.cubeworldalpha/com.oofik.cubeworldalpha.CubeWorldActivity
+          sleep 8
+          adb shell dumpsys activity activities > /tmp/cw-activities.txt
+          cat /tmp/cw-activities.txt
+          if ! grep -Eiq 'documentsui|ResolverActivity|PickActivity' /tmp/cw-activities.txt; then
+            echo "Android 16 system file picker did not become the resumed activity"
+            adb logcat -d -t 1500 > /tmp/cw-logcat.txt
+            grep -i -E 'CubeWorldAlpha|AndroidRuntime|ActivityTaskManager|DocumentsUI' /tmp/cw-logcat.txt | tail -n 200 || true
+            cat /tmp/cw-emulator.log | tail -n 100 || true
+            exit 1
+          fi
+          echo "PASS: APK installs and launches the Android 16 file picker."
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
