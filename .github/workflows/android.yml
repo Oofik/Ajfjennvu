@@ -31,7 +31,7 @@ jobs:
       - name: Install Rust target
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android,x86_64-linux-android
 
       - name: Install cargo-apk2
         run: cargo install cargo-apk2 --locked --version 1.7.0
@@ -40,7 +40,34 @@ jobs:
         env:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_DEV_STRIP: "symbols"
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384"
+          CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384"
         run: cargo apk2 build -p cw-client --lib
+
+      - name: Verify native libraries and APK alignment
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/cw-apk-check
+          unzip -q target/debug/apk/CubeWorldAlpha.apk 'lib/*/*.so' -d /tmp/cw-apk-check
+          for library in /tmp/cw-apk-check/lib/*/*.so; do
+            echo "Checking $library"
+            "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -lW "$library" > /tmp/cw-readelf.txt
+            python3 - <<'PY'
+          import re
+          from pathlib import Path
+          text = Path("/tmp/cw-readelf.txt").read_text()
+          alignments = [int(value, 16) for value in re.findall(r"^\\s*LOAD\\s+.*?\\s+(0x[0-9a-fA-F]+)\\s*$", text, re.M)]
+          if not alignments:
+              raise SystemExit("No ELF LOAD segments found")
+          if any(value < 16384 for value in alignments):
+              raise SystemExit(f"ELF segment is not 16 KB aligned: {alignments}")
+          print("ELF LOAD segments are 16 KB aligned:", alignments)
+          PY
+          done
+          ZIPALIGN="$(find "$ANDROID_HOME/build-tools" -type f -name zipalign | sort -V | tail -n 1)"
+          "$ZIPALIGN" -c -P 16 -v 4 target/debug/apk/CubeWorldAlpha.apk
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --verbose target/debug/apk/CubeWorldAlpha.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
