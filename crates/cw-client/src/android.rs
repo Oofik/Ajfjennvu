@@ -43,46 +43,6 @@ pub(crate) fn game_data_installed(dir: &Path) -> bool {
     has_game_data_at_or_one_level_below(dir)
 }
 
-/// Queue the ZIP picker on Android's Java UI thread. This function deliberately does not wait:
-/// blocking android_main while waiting for Activity results can deadlock Android lifecycle callbacks.
-pub(crate) fn begin_game_zip_import(android_app: &AndroidApp, data_dir: &Path) -> Result<(), String> {
-    let status_path = data_dir.join(".cube-world-import-status");
-    let _ = std::fs::remove_file(&status_path);
-
-    let app = android_app.clone();
-    let base_dir = data_dir.to_string_lossy().into_owned();
-    let java_status_path = status_path.clone();
-
-    android_app.run_on_java_main_thread(Box::new(move || {
-        eprintln!("Cube World Alpha: invoking Java ZIP picker");
-        let jvm = unsafe { JavaVM::from_raw(app.vm_as_ptr() as _) };
-        let result = jvm.attach_current_thread(|env| -> jni::errors::Result<()> {
-            let raw_activity: jni::sys::jobject = app.activity_as_ptr() as _;
-            // SAFETY: AndroidApp owns this global reference for its lifetime.
-            let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw_activity)? };
-            let path = JString::new(env, &base_dir)?;
-            let args = [JValue::Object(&path)];
-            env.call_method(
-                activity.as_ref(),
-                jni_str!("openGameZipPicker"),
-                jni_sig!("(Ljava/lang/String;)V"),
-                &args,
-            )?;
-            Ok(())
-        });
-
-        if let Err(error) = result {
-            let _ = std::fs::write(
-                &java_status_path,
-                format!("ERROR:Could not invoke Android's file picker: {error}"),
-            );
-            eprintln!("Cube World Alpha: failed to invoke Java ZIP picker: {error}");
-        }
-    }));
-
-    Ok(())
-}
-
 /// Poll the result marker from the Java import worker without blocking the Android event loop.
 /// None means the user has not completed selection/import yet.
 pub(crate) fn poll_game_zip_import(data_dir: &Path) -> Result<Option<()>, String> {
