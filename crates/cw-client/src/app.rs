@@ -817,10 +817,10 @@ impl ApplicationHandler for App {
         if !crate::android::game_data_installed(std::path::Path::new("game")) {
             if !self.android_import_started {
                 self.android_import_started = true;
-                if let Err(error) = crate::android::begin_game_zip_import(
-                    el.android_app(),
-                    std::path::Path::new("."),
-                ) {
+                let result = std::env::current_dir()
+                    .map_err(|error| format!("cannot resolve Android app data directory: {error}"))
+                    .and_then(|data_dir| crate::android::begin_game_zip_import(el.android_app(), &data_dir));
+                if let Err(error) = result {
                     self.startup_error = Some(error);
                     el.exit();
                     return;
