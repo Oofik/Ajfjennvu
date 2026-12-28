@@ -25,6 +25,8 @@ mod threads;
 mod ui;
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(target_os = "android")]
+mod mobile_hud;
 
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
