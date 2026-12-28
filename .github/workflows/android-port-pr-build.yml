@@ -86,7 +86,14 @@ jobs:
         timeout-minutes: 8
         run: |
           set -euo pipefail
-          echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force --name cw-api36 --package "system-images;android-36;google_apis;x86_64" --device pixel_2
+          AVD_HOME="$RUNNER_TEMP/cw-avd"
+          mkdir -p "$AVD_HOME"
+          export ANDROID_AVD_HOME="$AVD_HOME"
+          AVDMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
+          echo "no" | "$AVDMANAGER" create avd -f -n cw-api36 -k "system-images;android-36;google_apis;x86_64" -p "$AVD_HOME/cw-api36.avd"
+          "$AVDMANAGER" list avd
+          test -f "$AVD_HOME/cw-api36.ini"
+          test -f "$AVD_HOME/cw-api36.avd/config.ini"
           nohup "$ANDROID_HOME/emulator/emulator" -avd cw-api36 -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -no-snapshot-load -no-snapshot-save -gpu swiftshader_indirect > /tmp/cw-emulator.log 2>&1 &
           EMULATOR_PID=$!
           DEVICE="emulator-5554"
