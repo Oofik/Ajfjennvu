@@ -351,6 +351,8 @@ pub struct Controller {
     chunk_keys: Vec<f32>,
     /// Per-frame chunk resource handles; retain capacity instead of allocating at every present.
     render_chunks: Vec<(u64, Option<Arc<ChunkBuild>>)>,
+    /// Snapshot of the worker-owned chunk ring, reused between presents.
+    ring_snapshot: Vec<RingSnapshot>,
     /// Zones the tick changed, to mark for remeshing after the world lock is released.
     dirty_zones: std::collections::BTreeSet<(i32, i32)>,
     /// The join asked for every chunk to be remeshed.
@@ -585,6 +587,7 @@ impl Controller {
             frame_ms: 0,
             chunk_keys: Vec::new(),
             render_chunks: Vec::new(),
+            ring_snapshot: Vec::new(),
             dirty_zones: std::collections::BTreeSet::new(),
             remesh_all: false,
             map_state: cw_render::map::MapState::default(),
@@ -2440,9 +2443,13 @@ impl Controller {
         }
         self.refresh_scene_state();
         // The chunk ring as render sees it (lock C, not nested with the world lock).
-        let (window, ring): (passes::ChunkWindow, Vec<RingSnapshot>) = {
+        let mut ring = std::mem::take(&mut self.ring_snapshot);
+        ring.clear();
+        let window = {
             let r = self.shared.lock_mesh_cs();
-            (r.window, r.records.iter().map(|c| (c.version, c.coords, c.build.clone())).collect())
+            ring.reserve(r.records.len());
+            ring.extend(r.records.iter().map(|c| (c.version, c.coords, c.build.clone())));
+            r.window
         };
         if self.chunk_keys.len() != ring.len() {
             self.chunk_keys = vec![0.0; ring.len()];
@@ -2674,6 +2681,7 @@ impl Controller {
         let upload = crate::assets::take_upload(&mut self.assets);
         let resources = FrameResources { chunks: &self.render_chunks, models: &self.models, map_meshes: &map_meshes, upload };
         sink.render(&frame, resources);
+        self.ring_snapshot = ring;
     }
 
     /// `0x004128f0` for every creature in draw order, with its persistent pose object: the
