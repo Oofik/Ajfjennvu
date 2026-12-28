@@ -29,49 +29,24 @@ Clone this branch and build a **debug-signed APK** (no personal release keystore
 git clone --branch android-port https://github.com/Oofik/Ajfjennvu.git
 cd Ajfjennvu
 rustup target add aarch64-linux-android
-cargo install cargo-apk --locked
-cargo apk build -p cw-client
+cargo install cargo-apk2 --locked --version 1.7.0
+cargo apk2 build -p cw-client --lib
 ```
 
-The default development profile uses the Android debug keystore; cargo-apk creates it when
-it does not exist. The CI workflow strips native debug symbols to keep the APK considerably
-smaller while retaining debug-key signing for straightforward sideloading.
-
-The APK is written under Cargo's `target` directory. GitHub Actions builds a compact,
-debug-signed APK for pushes to the `android-port` branch and uploads it as the
+The CI workflow builds a compact, debug-signed APK and uploads it as the
 `cubeworldalpha-android-apk` workflow artifact.
 
 ## Game data
 
-The application deliberately does not bundle proprietary game files. On first launch it
-creates an app-specific external storage directory. Copy the complete contents of your
-own Alpha game folder into:
+The application deliberately does not bundle proprietary game files. On first launch, when
+the required files are not already installed, Android's system folder picker opens. Select
+the extracted **Updated Cube World Alpha** folder (not the ZIP file) and tap **Use this folder**.
+The app copies the game data into its app-specific storage and starts the game automatically.
 
-```text
-Android/data/com.oofik.cubeworldalpha/files/game/
-```
-
-Extract the ZIP (do not just copy the ZIP file) into this directory. The app accepts either
-of these layouts:
-
-```text
-files/game/start.plx
-files/game/data1.db
-...
-```
-
-or the archive's original outer folder:
-
-```text
-files/game/Updated Cube World Alpha/start.plx
-files/game/Updated Cube World Alpha/data1.db
-...
-```
-
-The app searches one directory level below `game` for the expected data files. The Android
-port uses the `.plx` files and `.db`/resource files; `Cube.exe`, `Server.exe`, and the
-Windows `.dll` files are not run on Android. Restart the app after extracting the archive.
-The app reads from this app-specific directory, not from arbitrary shared-storage paths.
+The importer also accepts the archive's optional one-level outer folder. It checks for
+`start.plx`, `gui.plx`, `cursor.plx`, `data1.db`, and `data3.db` before copying. Windows
+`.exe` and `.dll` files are skipped because they are not used on Android. No root access,
+ADB, Termux, or manual access to `Android/data` is required.
 
 ## Touch controls
 
@@ -87,11 +62,11 @@ not implement Android input; touchscreen controls are the supported input path f
 
 ## Current limitations
 
-This is a port-in-progress, not a verified release. The Android entry point, Vulkan
-selection, build packaging, app-specific game-data path, and initial gesture input are
-implemented, but a successful CI build and a real-device launch/render test are still
-required. Performance, audio output, pause/resume behavior, and all touch interactions
-must be tested on hardware before treating the port as complete.
+This is a port-in-progress, not a verified release. The Android folder-import flow and APK
+packaging are implemented at source level, but the importer still needs real-device testing.
+A successful CI build does not prove that the Samsung file picker, copy operation, GPU
+initialization, or rendering works on hardware. Performance, audio output, pause/resume
+behavior, and all touch interactions also need device testing.
 
 The project remains under its existing PolyForm Noncommercial License. This Android port
 does not change that license.
