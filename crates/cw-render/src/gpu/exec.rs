@@ -536,6 +536,15 @@ enum Target {
     Surface(u32),
 }
 
+/// Private render-surface slot for Android's deliberately low-resolution 3D scene.
+const MOBILE_WORLD_SURFACE_ID: u32 = u32::MAX;
+
+/// Keep the depth clear, minimap and GUI at native resolution. The earlier passes are the
+/// 3D scene and can be rendered smaller on mobile without blurring text or controls.
+fn is_mobile_world_pass(kind: PassKind) -> bool {
+    !matches!(kind, PassKind::ClearDepth | PassKind::Minimap | PassKind::Gui | PassKind::GuiModels | PassKind::HudModels)
+}
+
 #[derive(Clone, Copy, Debug)]
 enum WorldGeom {
     Chunk { chunk: usize, buffer: usize, water: bool, index_count: u32 },
@@ -622,6 +631,8 @@ pub struct Executor {
     world_stream: Stream,
     fixed_stream: Stream,
     quad_stream: Stream,
+    /// Scale of the Android 3D scene; 1.0 leaves rendering unchanged.
+    render_scale: f32,
     /// The times of the last [`Executor::render`].
     pub timings: FrameTimings,
 }
@@ -714,6 +725,7 @@ impl Executor {
             world_stream: Stream::new(device, "immediate world vertices", wgpu::BufferUsages::VERTEX),
             fixed_stream: Stream::new(device, "immediate fixed vertices", wgpu::BufferUsages::VERTEX),
             quad_stream: Stream::new(device, "surface quads", wgpu::BufferUsages::VERTEX),
+            render_scale: 1.0,
             timings: FrameTimings::default(),
         }
     }
@@ -721,6 +733,12 @@ impl Executor {
     /// The colour format the pipelines were built for.
     pub fn color_format(&self) -> wgpu::TextureFormat {
         self.color_format
+    }
+
+    /// Set the scale of the 3D scene. The upscaled result uses nearest-neighbour sampling,
+    /// preserving the deliberately blocky look while reducing fragment work on mobile.
+    pub fn set_render_scale(&mut self, scale: f32) {
+        self.render_scale = if scale.is_finite() { scale.clamp(0.1, 1.0) } else { 1.0 };
     }
 
     /// Draw one frame into the window: acquire the back buffer, [`Executor::encode`],
@@ -738,6 +756,14 @@ impl Executor {
         self.timings = FrameTimings { acquire: t0.elapsed(), ..FrameTimings::default() };
         let back = back?;
         let t1 = std::time::Instant::now();
+        let mobile_world = self.render_scale < 0.999 && frame.passes.iter().any(|p| is_mobile_world_pass(p.kind));
+        if mobile_world {
+            let width = ((ctx.config.width as f32 * self.render_scale).round() as u32).max(1);
+            let height = ((ctx.config.height as f32 * self.render_scale).round() as u32).max(1);
+            res.ensure_surface(&ctx.device, MOBILE_WORLD_SURFACE_ID, width, height);
+        } else {
+            res.remove_surface(MOBILE_WORLD_SURFACE_ID);
+        }
         let mut encoder = ctx.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
         let target = match &ctx.msaa_view {
             // The anti-aliasing option: draw multisampled, resolve into the surface texture.
@@ -928,11 +954,38 @@ impl Executor {
                 Target::Surface(id) => res.surfaces.get(&id).map(|s| (s.width, s.height)),
             }
         };
+        let mobile_world = self.render_scale < 0.999 && frame.passes.iter().any(|p| is_mobile_world_pass(p.kind));
+        let mut world_blitted = false;
         let mut current: Option<Target> = None;
         for pass in &frame.passes {
-            let t = match pass.target {
-                RenderTarget::Backbuffer => Target::Back,
-                RenderTarget::Surface(id) => Target::Surface(id),
+            let world_pass = mobile_world && is_mobile_world_pass(pass.kind);
+            if mobile_world && !world_pass && !world_blitted {
+                // Finish the low-resolution world target, switch to the native back buffer,
+                // and upscale the scene before the minimap and the GUI are rendered.
+                ops.push(Op::Begin { target: Target::Back, color: None, depth: None, stencil: None });
+                current = Some(Target::Back);
+                self.quad(
+                    &mut ring,
+                    &mut quad_verts,
+                    &mut ops,
+                    (target.width, target.height),
+                    MOBILE_WORLD_SURFACE_ID,
+                    PipelineKind::Blit,
+                    true,
+                    [0.0; 4],
+                    [1.0; 4],
+                    [0.0, 0.0, target.width as f32, target.height as f32],
+                    1.0,
+                );
+                world_blitted = true;
+            }
+            let t = if world_pass {
+                Target::Surface(MOBILE_WORLD_SURFACE_ID)
+            } else {
+                match pass.target {
+                    RenderTarget::Backbuffer => Target::Back,
+                    RenderTarget::Surface(id) => Target::Surface(id),
+                }
             };
             if size_of_target(t, res).is_none() {
                 stats.skipped += pass.draws.len() as u32;
@@ -1007,6 +1060,23 @@ impl Executor {
                     }
                 }
             }
+        }
+        if mobile_world && !world_blitted {
+            // A frame containing only world passes still needs its offscreen result presented.
+            ops.push(Op::Begin { target: Target::Back, color: None, depth: None, stencil: None });
+            self.quad(
+                &mut ring,
+                &mut quad_verts,
+                &mut ops,
+                (target.width, target.height),
+                MOBILE_WORLD_SURFACE_ID,
+                PipelineKind::Blit,
+                true,
+                [0.0; 4],
+                [1.0; 4],
+                [0.0, 0.0, target.width as f32, target.height as f32],
+                1.0,
+            );
         }
 
         // ---- 2. upload -----------------------------------------------------------------
