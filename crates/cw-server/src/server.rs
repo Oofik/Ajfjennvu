@@ -150,14 +150,6 @@ fn div8(v: i32) -> i32 {
     v / 8
 }
 
-/// The players of the creature map: hostile type 0.
-fn players_of(entities: &BTreeMap<i64, EntityData>) -> Vec<PlayerInfo> {
-    entities
-        .iter()
-        .filter(|(_, e)| e.0[0x50] == 0)
-        .map(|(id, e)| PlayerInfo { id: *id, level: i32_at(&e.0, 0x180), pos: [i64_at(&e.0, 0), i64_at(&e.0, 8), i64_at(&e.0, 16)] })
-        .collect()
-}
 
 fn to_packet(m: &MissionRecord) -> Mission {
     Mission { cell_x: m.cell_x, cell_y: m.cell_y, words: m.words, b40: m.b40, b41: m.b41, tail: m.tail }
@@ -314,13 +306,20 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
         }
         ctx.clock.play_ms
     };
-    let players = players_of(entities);
-    // Reuse the world's retained player-vector capacity and keep the tick's stable snapshot.
-    world.players.clone_from(&players);
+    // Refresh the retained player index in place. The list is small (hostile type 0 only),
+    // but this avoids allocating a replacement Vec on every world tick.
+    world.players.clear();
+    world.players.extend(entities.iter().filter(|(_, e)| e.0[0x50] == 0).map(|(id, e)| PlayerInfo {
+        id: *id,
+        level: i32_at(&e.0, 0x180),
+        pos: [i64_at(&e.0, 0), i64_at(&e.0, 8), i64_at(&e.0, 16)],
+    }));
+    let player_count = world.players.len();
     // The original keeps the zones around players in a `std::set<Zone*>`, ordered by address;
     // coordinate order stands in for it.
     let mut active: BTreeSet<(i32, i32)> = BTreeSet::new();
-    for p in &players {
+    for player_index in 0..player_count {
+        let p = world.players[player_index];
         let (zx, zy) = (zone_of(p.pos[0]), zone_of(p.pos[1]));
         for x in zx - 1..=zx + 1 {
             for y in zy - 1..=zy + 1 {
