@@ -1134,9 +1134,9 @@ pub fn far_draws(ctx: &SceneCtx, far: &mut [FarEntry]) -> Vec<ModelDraw> {
 /// frame's planes, sorted by `0x004aba70`): ring indices.
 pub fn visible_chunks(gc: &SceneState) -> Vec<usize> {
     let w = gc.window;
-    let mut out: Vec<(usize, f32)> = Vec::new();
+    let mut out: Vec<usize> = Vec::new();
     if w.size <= 0 {
-        return Vec::new();
+        return out;
     }
     let dist = draw_distance(&gc.camera) + 32.0;
     for x in w.origin[0]..w.origin[0] + w.size {
@@ -1150,12 +1150,15 @@ pub fn visible_chunks(gc: &SceneState) -> Vec<usize> {
                 continue;
             }
             if box_visible(&gc.previous_frustum, &gc.camera, c.aabb_min, c.aabb_max, dist) {
-                out.push((idx, c.distance_key));
+                out.push(idx);
             }
         }
     }
-    cw_math::sort::msvc_sort(&mut out, |a, b| a.1 < b.1);
-    out.into_iter().map(|(i, _)| i).collect()
+    // Sort indices in place instead of building a pair vector and collecting a second vector.
+    cw_math::sort::msvc_sort(&mut out, |a, b| {
+        gc.chunks[*a].distance_key < gc.chunks[*b].distance_key
+    });
+    out
 }
 
 /// Gather one world frame (`GameController::render` minus the device work), in the
