@@ -512,7 +512,7 @@ pub fn daylight(time_of_day_ms: i32) -> f32 {
 ///   `prop+0x2c` (× `1 - d/2` for kind 0xd), key = squared distance from the camera;
 /// - sound, while the record's key is below 4096 (64 blocks): see [`ambient_sound`].
 ///
-/// Returns the emitter lights in walk order, the emitters per record, and pushes the cues.
+/// Returns the dynamic lights in walk order and pushes the ambient sound cues.
 pub fn chunk_walk(
     gc: &mut SceneState,
     daylight: f32,
@@ -549,26 +549,26 @@ pub fn chunk_walk(
             let mut n = 0i32;
             if let Some(build) = c.build.as_ref() {
                 for p in &build.props {
-                let pos = [p.x, p.y, p.z];
-                let lit = p.flags & 1 != 0;
-                // 0x004ac75c..0x004acaab.
-                if lit && sphere_visible(&planes, &camera, pos, 16.0, dist) {
-                    n += 33;
-                    let arg = (clock as f32) * 0.01 + n as f32;
-                    let radius = (cw_math::cos(arg as f64) as f32) * 0.5 + 15.0;
-                    let mut color = p.f2c;
-                    if p.kind == 0xd {
-                        let k = 1.0 - daylight * 0.5;
-                        color = [k * color[0], k * color[1], k * color[2]];
+                    let pos = [p.x, p.y, p.z];
+                    let lit = p.flags & 1 != 0;
+                    // 0x004ac75c..0x004acaab.
+                    if lit && sphere_visible(&planes, &camera, pos, 16.0, dist) {
+                        n += 33;
+                        let arg = (clock as f32) * 0.01 + n as f32;
+                        let radius = (cw_math::cos(arg as f64) as f32) * 0.5 + 15.0;
+                        let mut color = p.f2c;
+                        if p.kind == 0xd {
+                            let k = 1.0 - daylight * 0.5;
+                            color = [k * color[0], k * color[1], k * color[2]];
+                        }
+                        lights.push(SceneLight { position: pos, radius, color, distance: dist2_key(camera.position, pos) });
                     }
-                    lights.push(SceneLight { position: pos, radius, color, distance: dist2_key(camera.position, pos) });
-                }
-                // 0x004acaab: `comiss 4096, key; jbe skip`.
-                if 4096.0f32 > c.distance_key
-                    && let Some(cue) = ambient_sound(p, tod, clock, dt_ms, rng)
-                {
-                    sounds.push(cue);
-                }
+                    // 0x004acaab: `comiss 4096, key; jbe skip`.
+                    if 4096.0f32 > c.distance_key
+                        && let Some(cue) = ambient_sound(p, tod, clock, dt_ms, rng)
+                    {
+                        sounds.push(cue);
+                    }
                 }
             }
         }
