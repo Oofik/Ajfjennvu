@@ -468,7 +468,7 @@ pub struct App {
     touches: HashMap<u64, TouchState>,
     /// Mobile taps stay pressed through one controller update, then are released.
     #[cfg(target_os = "android")]
-    pending_mobile_mouse_release: Option<MouseButton>,
+    pending_mobile_mouse_release: [bool; 3],
     /// `0x00766218`: the window has the focus.
     focused: bool,
     /// The mouse motion of this frame (`DIMOUSESTATE::lX/lY`).
@@ -583,7 +583,7 @@ impl App {
             gilrs: gilrs::Gilrs::new().ok(),
             touches: HashMap::new(),
             #[cfg(target_os = "android")]
-            pending_mobile_mouse_release: None,
+            pending_mobile_mouse_release: [false; 3],
             focused: true,
             mouse_delta: [0.0; 2],
             cursor: [0.0; 2],
@@ -826,9 +826,11 @@ impl App {
         c.update(dt);
         #[cfg(target_os = "android")]
         {
-            if let Some(button) = self.pending_mobile_mouse_release.take() {
-                c.input.buttons[button as usize] = false;
-                c.on_mouse_up(button);
+            for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+                if std::mem::replace(&mut self.pending_mobile_mouse_release[button as usize], false) {
+                    c.input.buttons[button as usize] = false;
+                    c.on_mouse_up(button);
+                }
             }
             let wants_ime = c.wants_text_input();
             if wants_ime != self.ime_allowed {
@@ -1019,7 +1021,7 @@ impl ApplicationHandler for App {
                     self.touches.clear();
                     #[cfg(target_os = "android")]
                     {
-                        self.pending_mobile_mouse_release = None;
+                        self.pending_mobile_mouse_release = [false; 3];
                         for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
                             if c.input.buttons[button as usize] {
                                 c.on_mouse_up(button);
@@ -1123,7 +1125,12 @@ impl ApplicationHandler for App {
                         } else {
                             #[cfg(target_os = "android")]
                             {
-                                match crate::mobile_hud::touch_button_at(p[0], p[1], logical_width, logical_height) {
+                                match crate::mobile_hud::touch_button_at(
+                                    f64::from(touch.location.x as f32),
+                                    f64::from(touch.location.y as f32),
+                                    f64::from(physical.0),
+                                    f64::from(physical.1),
+                                ) {
                                     Some(crate::mobile_hud::TouchButton::Attack) => TouchRole::Attack,
                                     Some(crate::mobile_hud::TouchButton::Skill1) => TouchRole::ActionKey(dik::KEY_1),
                                     Some(crate::mobile_hud::TouchButton::Skill2) => TouchRole::ActionKey(dik::KEY_2),
@@ -1216,7 +1223,7 @@ impl ApplicationHandler for App {
                                         c.on_mouse_down(button);
                                         #[cfg(target_os = "android")]
                                         {
-                                            self.pending_mobile_mouse_release = Some(button);
+                                            self.pending_mobile_mouse_release[button as usize] = true;
                                         }
                                     }
                                 }
