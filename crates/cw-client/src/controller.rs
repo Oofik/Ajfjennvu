@@ -2445,10 +2445,11 @@ impl Controller {
             self.chunk_keys = vec![0.0; ring.len()];
         }
         self.scene.window = window;
-        self.scene.chunks = ring
-            .iter()
-            .enumerate()
-            .map(|(i, (_, coords, b))| match (coords, b) {
+        // Reuse the scene-ring allocation; only the small records and Arc handles change.
+        self.scene.chunks.clear();
+        self.scene.chunks.reserve(ring.len());
+        for (i, (_, coords, b)) in ring.iter().enumerate() {
+            let chunk = match (coords, b) {
                 (Some(c), Some(b)) => SceneChunk {
                     coords: *c,
                     has_buffers: true,
@@ -2458,9 +2459,14 @@ impl Controller {
                     distance_key: self.chunk_keys[i],
                     build: Some(Arc::clone(b)),
                 },
-                _ => SceneChunk { coords: coords.unwrap_or([-1, -1]), distance_key: self.chunk_keys[i], ..SceneChunk::default() },
-            })
-            .collect();
+                _ => SceneChunk {
+                    coords: coords.unwrap_or([-1, -1]),
+                    distance_key: self.chunk_keys[i],
+                    ..SceneChunk::default()
+                },
+            };
+            self.scene.chunks.push(chunk);
+        }
         let dt = self.frame_ms;
         // `GC+0x800a1c` as the GUI pass sees it: the HUD spin (0x004bbabc) runs after it.
         let gui_rotation = self.scene.item_preview_rotation;
