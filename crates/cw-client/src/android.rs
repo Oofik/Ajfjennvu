@@ -39,8 +39,8 @@ fn has_game_data_at_or_one_level_below(dir: &Path) -> bool {
     })
 }
 
-/// Launches the system ZIP picker on Android's UI thread. The Java activity extracts the
-/// selected game archive and writes a status file when the import completes.
+/// Launches Android's Storage Access Framework picker on the UI thread. The Java activity
+/// imports the user's selected game ZIP into app-private storage and writes a status file.
 fn import_game_zip(android_app: &AndroidApp, data_dir: &Path) -> Result<(), String> {
     let status_path = data_dir.join(".cube-world-import-status");
     let _ = std::fs::remove_file(&status_path);
@@ -69,7 +69,7 @@ fn import_game_zip(android_app: &AndroidApp, data_dir: &Path) -> Result<(), Stri
         if let Err(error) = result {
             let _ = std::fs::write(
                 &java_status_path,
-                format!("ERROR:Could not open Android ZIP picker: {error}"),
+                format!("ERROR:Could not open Android's file picker: {error}"),
             );
             eprintln!("Cube World Alpha: failed to launch ZIP picker: {error}");
         }
@@ -90,7 +90,7 @@ fn import_game_zip(android_app: &AndroidApp, data_dir: &Path) -> Result<(), Stri
                 return Err("The import finished, but required Cube World files are missing.".into());
             }
             if status == "CANCELLED" {
-                return Err("ZIP selection was cancelled. Open Cube World Alpha again and choose Updated Cube World Alpha.zip.".into());
+                return Err("No game ZIP was selected. Open Cube World Alpha again and select your Cube World Alpha ZIP.".into());
             }
             if let Some(message) = status.strip_prefix("ERROR:") {
                 return Err(message.to_string());
@@ -98,7 +98,7 @@ fn import_game_zip(android_app: &AndroidApp, data_dir: &Path) -> Result<(), Stri
             return Err(format!("Unexpected game-data import status: {status}"));
         }
         if Instant::now() >= deadline {
-            return Err("The ZIP picker did not finish. Reopen Cube World Alpha and try again.".into());
+            return Err("The file import did not finish. Reopen Cube World Alpha and try again.".into());
         }
         std::thread::sleep(Duration::from_millis(250));
     }
@@ -131,8 +131,8 @@ pub(crate) fn show_startup_error(android_app: &AndroidApp, message: String) {
 }
 
 pub fn run(android_app: AndroidApp) -> Result<(), String> {
-    // Use app-specific storage; the Android ZIP picker imports the user's own archive here,
-    // so no ADB, root access, or Android/data file-manager access is needed.
+    // Use app-specific storage; the Android system file picker imports the user's own archive
+    // here, so no ADB, root access, or Android/data file-manager access is needed.
     let data_dir = android_app
         .external_data_path()
         .or_else(|| android_app.internal_data_path())
