@@ -375,7 +375,8 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
     for id in ids {
         // 0x005362ac: the creature's interaction queue (`creature+0x130c`) is dispatched for
         // every creature: a player's client packets, a villager's RandomInteraction uses.
-        let mut packets: Vec<Interact> = by_player.get(&id).cloned().unwrap_or_default();
+        // Each player's queue is consumed exactly once, so move it out instead of cloning every interaction.
+        let mut packets: Vec<Interact> = by_player.remove(&id).unwrap_or_default();
         if let Some(root) = states.get_mut(&id).and_then(|st| st.ai_root.as_mut()) {
             cw_sim::behaviors_more::take_queued_interactions(root, &mut packets);
         }
