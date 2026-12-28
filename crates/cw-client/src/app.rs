@@ -1126,8 +1126,8 @@ impl ApplicationHandler for App {
                             #[cfg(target_os = "android")]
                             {
                                 match crate::mobile_hud::touch_button_at(
-                                    f64::from(touch.location.x as f32),
-                                    f64::from(touch.location.y as f32),
+                                    touch.location.x,
+                                    touch.location.y,
                                     f64::from(physical.0),
                                     f64::from(physical.1),
                                 ) {
