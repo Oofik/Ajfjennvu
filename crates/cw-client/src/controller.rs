@@ -466,6 +466,19 @@ impl Controller {
         // WinMain 0x004c8ae0 step 7: defaults, the screen size, options.cfg.
         let mut options = Options { resolution_x: screen[0], resolution_y: screen[1], ..Options::default() };
         options.load(game_dir.join(OPTIONS_FILE));
+        #[cfg(target_os = "android")]
+        {
+            // Phone-friendly defaults/limits. Keep the desktop configuration untouched and
+            // avoid carrying an expensive desktop MSAA/render-distance setting onto mobile.
+            options.anti_aliasing = 0;
+            options.render_distance = options.render_distance.clamp(25, 35);
+            options.min_time_step = options.min_time_step.max(16);
+            eprintln!(
+                "cw-client: Android performance preset: render distance {}, AA disabled, frame floor {} ms",
+                options.render_distance,
+                options.min_time_step
+            );
+        }
         // Step 8: the audio engine over data2.db.
         let sounds = cw_formats::AssetDb::open(game_dir.join("data2.db")).ok();
         let audio = AudioEngine::new(sounds);
@@ -648,6 +661,12 @@ impl Controller {
     /// Slot 1 `isCursorFree` 0x0047f1d0.
     pub fn is_cursor_free(&self) -> bool {
         ui::flow::is_cursor_free(&self.ui, &self.game)
+    }
+
+    /// Whether a platform text-input method (Android's soft keyboard) should be active.
+    /// A focused Edit widget covers character/world naming; chat has its own text buffer.
+    pub fn wants_text_input(&self) -> bool {
+        self.ui.gui.has_text_focus().is_some() || self.ui.chat.input_active
     }
 
     fn key_gates(&self) -> KeyGates {
