@@ -83,7 +83,7 @@ jobs:
           timeout 420s sdkmanager --install "emulator" "system-images;android-36;google_apis;x86_64"
 
       - name: Android 16 emulator smoke test for first-launch picker
-        timeout-minutes: 8
+        timeout-minutes: 12
         run: |
           set -euo pipefail
           AVD_HOME="$RUNNER_TEMP/cw-avd"
@@ -95,14 +95,17 @@ jobs:
           test -f "$AVD_HOME/cw-api36.ini"
           test -f "$AVD_HOME/cw-api36.avd/config.ini"
           if [ -e /dev/kvm ]; then
-            sudo chmod 666 /dev/kvm
-            ls -l /dev/kvm
-            test -r /dev/kvm && test -w /dev/kvm
-          else
-            echo "KVM device is missing on this runner"
-            exit 1
+            sudo chmod 666 /dev/kvm || true
           fi
-          nohup "$ANDROID_HOME/emulator/emulator" -avd cw-api36 -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -no-snapshot-load -no-snapshot-save -no-metrics -gpu swiftshader_indirect > /tmp/cw-emulator.log 2>&1 &
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            echo "Using KVM acceleration"
+            ACCEL=on
+          else
+            echo "KVM is unavailable; using Android Emulator TCG software mode"
+            export ANDROID_I_WANT_MY_TCG=yes
+            ACCEL=off
+          fi
+          nohup "$ANDROID_HOME/emulator/emulator" -avd cw-api36 -port 5554 -accel "$ACCEL" -no-window -no-audio -no-boot-anim -no-snapshot -no-snapshot-load -no-snapshot-save -no-metrics -gpu swiftshader_indirect > /tmp/cw-emulator.log 2>&1 &
           EMULATOR_PID=$!
           DEVICE="emulator-5554"
           for attempt in $(seq 1 90); do
@@ -121,7 +124,7 @@ jobs:
           fi
           timeout 60s adb -s "$DEVICE" wait-for-device
           BOOTED=""
-          for attempt in $(seq 1 60); do
+          for attempt in $(seq 1 120); do
             BOOTED="$(adb -s "$DEVICE" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
             if [ "$BOOTED" = "1" ]; then break; fi
             sleep 3
