@@ -86,8 +86,9 @@ jobs:
           adb shell am start -W -n com.oofik.cubeworldalpha/com.oofik.cubeworldalpha.CubeWorldActivity
           sleep 8
           adb shell dumpsys activity activities > /tmp/cw-activities.txt
-          cat /tmp/cw-activities.txt
-          if ! grep -Eiq 'documentsui|ResolverActivity|PickActivity' /tmp/cw-activities.txt; then
+          RESUMED="$(grep -E 'mResumedActivity|topResumedActivity' /tmp/cw-activities.txt | tail -n 1 || true)"
+          echo "Resumed activity: $RESUMED"
+          if ! echo "$RESUMED" | grep -Eiq 'documentsui|ResolverActivity|PickActivity'; then
             echo "Android 16 system file picker did not become the resumed activity"
             adb logcat -d -t 1500 > /tmp/cw-logcat.txt
             grep -i -E 'CubeWorldAlpha|AndroidRuntime|ActivityTaskManager|DocumentsUI' /tmp/cw-logcat.txt | tail -n 200 || true
