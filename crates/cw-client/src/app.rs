@@ -561,6 +561,11 @@ impl App {
 
     /// The resolution option when fullscreen (the argument of [`gui_layout`]).
     fn fullscreen_resolution(&self) -> Option<(i32, i32)> {
+        // Android is always a fullscreen native surface. Ignore desktop resolution settings
+        // saved in a copied options.cfg and lay the GUI out against the actual phone display.
+        if cfg!(target_os = "android") {
+            return None;
+        }
         let o = self.controller.as_ref()?.options;
         (o.fullscreen != 0).then_some((o.resolution_x, o.resolution_y))
     }
@@ -578,7 +583,7 @@ impl App {
         let changed_aa = self.device_options.is_none_or(|d| d[3] != opts[3]);
         let changed_mode = self.device_options.is_none_or(|d| d[0] != opts[0] || d[1] != opts[1] || d[2] != opts[2]);
         self.device_options = Some(opts);
-        if changed_mode {
+        if changed_mode && !cfg!(target_os = "android") {
             if o.fullscreen != 0 {
                 // The resolution is in GUI units (`logical_display_modes`).
                 let mode = w.current_monitor().and_then(|m| {
@@ -608,7 +613,11 @@ impl App {
             sink.resize(width, height);
         }
         // The fullscreen flag may just have changed: the scale is re-read for the new mode.
-        let fullscreen = (o.fullscreen != 0).then_some((o.resolution_x, o.resolution_y));
+        let fullscreen = if cfg!(target_os = "android") {
+            None
+        } else {
+            (o.fullscreen != 0).then_some((o.resolution_x, o.resolution_y))
+        };
         let ((lw, lh), scale) = gui_layout((width, height), w.scale_factor(), fullscreen);
         c.set_back_buffer(width, height, scale);
         c.on_resize(lw, lh);
@@ -815,9 +824,13 @@ impl ApplicationHandler for App {
                 Box::new(s)
             }
             Err(e) => {
-                // The original shows "Could not initialize Direct3D" and exits; the port runs
-                // without drawing.
                 eprintln!("cw-client: could not initialise the GPU: {e}");
+                // A blank native window looks like a frozen blue screen. On Android, fail
+                // explicitly instead of continuing with a sink that cannot draw anything.
+                if cfg!(target_os = "android") {
+                    el.exit();
+                    return;
+                }
                 Box::new(NullSink)
             }
         };
@@ -883,7 +896,11 @@ impl ApplicationHandler for App {
                     if let Some(sink) = self.sink.as_mut() {
                         sink.resize(s.width, s.height);
                     }
-                    let fullscreen = (c.options.fullscreen != 0).then_some((c.options.resolution_x, c.options.resolution_y));
+                    let fullscreen = if cfg!(target_os = "android") {
+                        None
+                    } else {
+                        (c.options.fullscreen != 0).then_some((c.options.resolution_x, c.options.resolution_y))
+                    };
                     let ((lw, lh), scale) = gui_layout((s.width, s.height), window_scale, fullscreen);
                     c.set_back_buffer(s.width, s.height, scale);
                     c.on_resize(lw, lh);
