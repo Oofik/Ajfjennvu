@@ -731,7 +731,14 @@ pub fn combat_update(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
                     continue;
                 }
                 let d = diff_blocks(pos_at(&o.0), my_pos);
-                let mut dsq = (d[1] * d[1] + d[0] * d[0]) + d[2] * d[2];
+                let raw_dsq = (d[1] * d[1] + d[0] * d[0]) + d[2] * d[2];
+                // Block-power penalties only increase squared distance (their divisor is
+                // clamped to 0.1..1). Reject already-too-far candidates before the state-map
+                // lookup and exponentiation.
+                if calm || !(best > raw_dsq) {
+                    continue;
+                }
+                let mut dsq = raw_dsq;
                 let og = states.get(&k).map_or(0.0, |s| s.block);
                 if og > 0.0 {
                     let lv = i32_at(&o.0, 0x180).wrapping_sub(i32_at(&me.0, 0x180)) as f32;
@@ -742,7 +749,7 @@ pub fn combat_update(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
                     }
                     dsq = dsq / (f * f);
                 }
-                if calm || !(best > dsq) {
+                if !(best > dsq) {
                     continue;
                 }
                 if !is_hostile(&me, o) && !(hostile == 5 && parent == 0 && feeding(o, &me)) {
