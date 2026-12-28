@@ -63,6 +63,8 @@ use winit::window::{CursorGrabMode, Window, WindowId};
 use crate::controller::{Controller, FrameResources, FrameSink, PARTICLE_CUBE, default_game_dir};
 use crate::input::{MouseButton, dik, vk};
 use crate::profile::{self, FrameLog, Phase};
+#[cfg(target_os = "android")]
+use crate::mobile_hud::MobileHudOverlay;
 
 // ---------------------------------------------------------------------------------------------
 // The device sinks.
@@ -79,6 +81,9 @@ pub struct ExecSink {
     /// Port-only debug overlay (`debug_overlay.rs`): the egui renderer.
     #[cfg(feature = "debug-overlay")]
     pub overlay: crate::debug_overlay::OverlayRenderer,
+    /// Wolf-style circular touch controls, overlaid only during Android gameplay.
+    #[cfg(target_os = "android")]
+    pub mobile_hud: MobileHudOverlay,
 }
 
 impl ExecSink {
@@ -90,6 +95,8 @@ impl ExecSink {
         Ok(ExecSink { ctx, exec, res, chunk_versions: Vec::new(),
             #[cfg(feature = "debug-overlay")]
             overlay: Default::default(),
+            #[cfg(target_os = "android")]
+            mobile_hud: Default::default(),
         })
     }
 
@@ -141,6 +148,11 @@ impl FrameSink for ExecSink {
         self.ctx.captured.take()
     }
 
+    #[cfg(target_os = "android")]
+    fn set_mobile_hud(&mut self, visible: bool, stick: [i32; 2]) {
+        self.mobile_hud.set_state(visible, stick);
+    }
+
     // Port-only debug overlay (`debug_overlay.rs`).
     #[cfg(feature = "debug-overlay")]
     fn debug_overlay(&mut self) -> Option<&mut crate::debug_overlay::OverlayRenderer> {
@@ -155,9 +167,11 @@ impl FrameSink for ExecSink {
         self.sync(frame, &r);
         drop(uploads);
         // Port-only debug overlay: drawn last when it has a paint (`debug_overlay.rs`).
-        #[cfg(feature = "debug-overlay")]
+        #[cfg(target_os = "android")]
+        self.exec.render_with_overlay(&mut self.ctx, frame, &mut self.res, Some(&mut self.mobile_hud));
+        #[cfg(all(not(target_os = "android"), feature = "debug-overlay"))]
         self.exec.render_with_overlay(&mut self.ctx, frame, &mut self.res, self.overlay.pass());
-        #[cfg(not(feature = "debug-overlay"))]
+        #[cfg(all(not(target_os = "android"), not(feature = "debug-overlay")))]
         self.exec.render(&mut self.ctx, frame, &mut self.res);
         let t = self.exec.timings;
         profile::add(Phase::Acquire, t.acquire);
@@ -792,6 +806,8 @@ impl App {
             if let Some(w) = &self.window {
                 self.debug.frame(w, c, sink.as_mut(), scale);
             }
+            #[cfg(target_os = "android")]
+            sink.set_mobile_hud(!c.is_cursor_free(), c.input.left_stick);
             c.render(sink.as_mut());
             if let Some((w, h, rgba)) = sink.take_capture() {
                 self.shots += 1;
