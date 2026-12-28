@@ -61,7 +61,7 @@ pub fn run_behaviors(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
         let mut base = |world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, path: &mut crate::path::PathState, id: i64, elapsed: i32, b: &mut Behavior, out: &mut ServerUpdate| -> bool {
             match b {
                 Behavior::Combat(cs) => crate::combat_ai::combat_update(world, entities, states, &mut ai, path, id, elapsed, cs, out),
-                Behavior::LookAtPlayer => look_at_player(entities, states, path, id),
+                Behavior::LookAtPlayer => look_at_player(world, entities, states, path, id),
                 Behavior::RandomWalk { timer } => random_walk(world, entities, id, elapsed, timer),
                 Behavior::Unported(_) => false,
             }
@@ -78,15 +78,23 @@ pub fn run_behaviors(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
 /// blocks becomes the aim (flag 4, the ray hit set to the difference in blocks), the
 /// acceleration is zeroed and the path cleared. Without one flag 4 clears and the next
 /// behaviour runs.
-fn look_at_player(entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, path: &mut crate::path::PathState, id: i64) -> bool {
+fn look_at_player(world: &World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, path: &mut crate::path::PathState, id: i64) -> bool {
     let me = pos_at(&entities[&id].0);
     let mut best: Option<[i64; 3]> = None;
     let mut best_d = 64.0f32;
     // Eight blocks in 16.16 fixed-point. Anything outside this axis-aligned cube cannot
     // beat the original strict 8-block spherical cutoff, so avoid float conversions there.
     const RANGE_FIXED: u64 = 8 * 65_536;
-    for (k, o) in entities.iter() {
-        if *k == id || o.0[0x50] != 0 || f32_at(&o.0, 0x15c) < 0.0 {
+    // `World::players` is built from the same entity map in ascending ID order at the start
+    // of this tick. Re-read each entity for its live position, but do not scan every monster
+    // just to find the small hostile-type-0 candidate set.
+    for player in &world.players {
+        let k = player.id;
+        if k == id {
+            continue;
+        }
+        let Some(o) = entities.get(&k) else { continue };
+        if o.0[0x50] != 0 || f32_at(&o.0, 0x15c) < 0.0 {
             continue;
         }
         let p = pos_at(&o.0);
