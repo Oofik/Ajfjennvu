@@ -38,7 +38,6 @@ fn has_game_data_at_or_one_level_below(dir: &Path) -> bool {
     })
 }
 
-/// Launches Android's Storage Access Framework picker on the UI thread. The Java activity
 /// Whether the game files are present directly in the target directory or one folder below.
 pub(crate) fn game_data_installed(dir: &Path) -> bool {
     has_game_data_at_or_one_level_below(dir)
