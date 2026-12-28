@@ -68,38 +68,65 @@ jobs:
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           "$APKSIGNER" verify --verbose target/debug/apk/CubeWorldAlpha.apk
 
-      - name: Android 16 emulator smoke test for first-launch picker
-        run: |
-          set -euo pipefail
-          sdkmanager "emulator" "system-images;android-36;google_apis;x86_64"
-          echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force --name cw-api36 --package "system-images;android-36;google_apis;x86_64" --device pixel_2
-          nohup "$ANDROID_HOME/emulator/emulator" -avd cw-api36 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/cw-emulator.log 2>&1 &
-          adb wait-for-device
-          for attempt in $(seq 1 60); do
-            booted="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
-            if [ "$booted" = "1" ]; then break; fi
-            sleep 5
-          done
-          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
-          adb install -r target/debug/apk/CubeWorldAlpha.apk
-          adb shell am start -W -n com.oofik.cubeworldalpha/com.oofik.cubeworldalpha.CubeWorldActivity
-          sleep 8
-          adb shell dumpsys activity activities > /tmp/cw-activities.txt
-          RESUMED="$(grep -E 'mResumedActivity|topResumedActivity' /tmp/cw-activities.txt | tail -n 1 || true)"
-          echo "Resumed activity: $RESUMED"
-          if ! echo "$RESUMED" | grep -Eiq 'documentsui|ResolverActivity|PickActivity'; then
-            echo "Android 16 system file picker did not become the resumed activity"
-            adb logcat -d -t 1500 > /tmp/cw-logcat.txt
-            grep -i -E 'CubeWorldAlpha|AndroidRuntime|ActivityTaskManager|DocumentsUI' /tmp/cw-logcat.txt | tail -n 200 || true
-            cat /tmp/cw-emulator.log | tail -n 100 || true
-            exit 1
-          fi
-          echo "PASS: APK installs and launches the Android 16 file picker."
-
-      - name: Upload APK
+      - name: Upload verified Android APK
         uses: actions/upload-artifact@v4
         with:
           name: cubeworldalpha-android-apk
           path: target/debug/apk/CubeWorldAlpha.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Install Android 16 emulator image
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          timeout 420s sdkmanager --install "emulator" "system-images;android-36;google_apis;x86_64"
+
+      - name: Android 16 emulator smoke test for first-launch picker
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force --name cw-api36 --package "system-images;android-36;google_apis;x86_64" --device pixel_2
+          nohup "$ANDROID_HOME/emulator/emulator" -avd cw-api36 -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -no-snapshot-load -no-snapshot-save -gpu swiftshader_indirect > /tmp/cw-emulator.log 2>&1 &
+          EMULATOR_PID=$!
+          DEVICE="emulator-5554"
+          for attempt in $(seq 1 90); do
+            if adb devices | grep -q "^$DEVICE[[:space:]]device$"; then break; fi
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              echo "Android emulator process exited before connecting"
+              cat /tmp/cw-emulator.log || true
+              exit 1
+            fi
+            sleep 2
+          done
+          if ! adb devices | grep -q "^$DEVICE[[:space:]]device$"; then
+            echo "Android emulator did not connect to ADB within 180 seconds"
+            cat /tmp/cw-emulator.log || true
+            exit 1
+          fi
+          timeout 60s adb -s "$DEVICE" wait-for-device
+          BOOTED=""
+          for attempt in $(seq 1 60); do
+            BOOTED="$(adb -s "$DEVICE" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            if [ "$BOOTED" = "1" ]; then break; fi
+            sleep 3
+          done
+          if [ "$BOOTED" != "1" ]; then
+            echo "Android 16 emulator did not finish booting"
+            cat /tmp/cw-emulator.log || true
+            exit 1
+          fi
+          adb -s "$DEVICE" install -r target/debug/apk/CubeWorldAlpha.apk
+          adb -s "$DEVICE" shell am start -W -n com.oofik.cubeworldalpha/com.oofik.cubeworldalpha.CubeWorldActivity
+          sleep 8
+          adb -s "$DEVICE" shell dumpsys activity activities > /tmp/cw-activities.txt
+          RESUMED="$(grep -E 'mResumedActivity|topResumedActivity' /tmp/cw-activities.txt | tail -n 1 || true)"
+          echo "Resumed activity: $RESUMED"
+          if ! echo "$RESUMED" | grep -Eiq 'documentsui|ResolverActivity|PickActivity'; then
+            echo "Android 16 system file picker did not become the resumed activity"
+            adb -s "$DEVICE" logcat -d -t 1500 > /tmp/cw-logcat.txt
+            grep -i -E 'CubeWorldAlpha|AndroidRuntime|ActivityTaskManager|DocumentsUI' /tmp/cw-logcat.txt | tail -n 200 || true
+            cat /tmp/cw-emulator.log | tail -n 100 || true
+            exit 1
+          fi
+          echo "PASS: APK installs and launches the Android 16 file picker."
