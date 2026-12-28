@@ -355,6 +355,9 @@ pub struct Controller {
     ring_snapshot: Vec<RingSnapshot>,
     /// Per-frame chunk inputs; keep their allocation and Arc handles between presents.
     chunk_inputs: Vec<ChunkInput>,
+    /// Converted light-source records and map-mesh events, reused between presents.
+    render_lights: Vec<passes::PointLightSource>,
+    map_meshes: Vec<(ModelRef, Option<cw_render::mesh::ModelMesh>)>,
     /// Zones the tick changed, to mark for remeshing after the world lock is released.
     dirty_zones: std::collections::BTreeSet<(i32, i32)>,
     /// The join asked for every chunk to be remeshed.
@@ -591,6 +594,8 @@ impl Controller {
             render_chunks: Vec::new(),
             ring_snapshot: Vec::new(),
             chunk_inputs: Vec::new(),
+            render_lights: Vec::new(),
+            map_meshes: Vec::new(),
             dirty_zones: std::collections::BTreeSet::new(),
             remesh_all: false,
             map_state: cw_render::map::MapState::default(),
@@ -2593,6 +2598,9 @@ impl Controller {
             player_position,
             state: &self.map_state,
         };
+        let mut render_lights = std::mem::take(&mut self.render_lights);
+        render_lights.clear();
+        render_lights.extend(pieces.lights.iter().map(|l| l.source()));
         let mut inputs = RenderInputs {
             mode: self.scene.mode,
             screen: self.screen,
@@ -2607,7 +2615,7 @@ impl Controller {
             window,
             chunks,
             chunk_props: std::mem::take(&mut pieces.chunk_props),
-            lights: std::mem::take(&mut pieces.lights).into_iter().map(|l| l.source()).collect(),
+            lights: render_lights,
             stars: self.stars.clone(),
             sun_texture: crate::assets::SUN_TEXTURE,
             shadow_texture: crate::assets::SHADOW_TEXTURE,
@@ -2643,19 +2651,20 @@ impl Controller {
             _ => None,
         };
         self.chunk_inputs = std::mem::take(&mut inputs.chunks);
+        self.render_lights = std::mem::take(&mut inputs.lights);
         drop(inputs);
         self.assets = assets;
         if let Some(v) = map_view {
             cw_render::map::map_advance(&v, &mut tiles, &mut self.map_state, player_position);
         }
-        let mut map_meshes: Vec<(ModelRef, Option<cw_render::mesh::ModelMesh>)> = tiles
-            .take_mesh_events()
-            .into_iter()
-            .map(|ev| match ev {
+        let mut map_meshes = std::mem::take(&mut self.map_meshes);
+        map_meshes.clear();
+        for ev in tiles.take_mesh_events() {
+            map_meshes.push(match ev {
                 cw_render::map::MeshEvent::Added(r) => (r, tiles.mesh(r).cloned()),
                 cw_render::map::MeshEvent::Removed(r) => (r, None),
-            })
-            .collect();
+            });
+        }
         // The saved worlds' preview models (`WorldInfo+4`) the world cards draw.
         map_meshes.extend(world_meshes);
         drop(tiles);
@@ -2678,6 +2687,7 @@ impl Controller {
         let upload = crate::assets::take_upload(&mut self.assets);
         let resources = FrameResources { chunks: &self.render_chunks, models: &self.models, map_meshes: &map_meshes, upload };
         sink.render(&frame, resources);
+        self.map_meshes = map_meshes;
         self.ring_snapshot = ring;
     }
 
