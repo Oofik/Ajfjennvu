@@ -721,12 +721,12 @@ pub fn combat_update(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
             let mut best = cs.range * cs.range;
             // Performance note for a future optimizer: every creature of the world is tested,
             // with a line-of-sight sweep for each candidate closer than the best so far.
-            let ids: Vec<i64> = entities.keys().copied().collect();
-            for k in ids {
+            // BTreeMap iteration preserves the entity-id order the copied key vector had,
+            // without allocating a new Vec or performing a second tree lookup per candidate.
+            for (&k, o) in entities.iter() {
                 if k == id {
                     continue;
                 }
-                let o = &entities[&k];
                 if 0.0 >= f32_at(&o.0, 0x15c) || o.0[0x50] == 5 {
                     continue;
                 }
