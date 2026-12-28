@@ -29,7 +29,9 @@ mod android;
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 pub fn android_main(app: winit::platform::android::activity::AndroidApp) {
+    let error_app = app.clone();
     if let Err(error) = android::run(app) {
         eprintln!("Cube World Alpha: {error}");
+        android::show_startup_error(&error_app, error);
     }
 }
