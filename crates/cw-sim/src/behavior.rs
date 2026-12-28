@@ -82,12 +82,21 @@ fn look_at_player(entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMa
     let me = pos_at(&entities[&id].0);
     let mut best: Option<[i64; 3]> = None;
     let mut best_d = 64.0f32;
+    // Eight blocks in 16.16 fixed-point. Anything outside this axis-aligned cube cannot
+    // beat the original strict 8-block spherical cutoff, so avoid float conversions there.
+    const RANGE_FIXED: u64 = 8 * 65_536;
     for (k, o) in entities.iter() {
         if *k == id || o.0[0x50] != 0 || f32_at(&o.0, 0x15c) < 0.0 {
             continue;
         }
         let p = pos_at(&o.0);
-        let d = [(p[0].wrapping_sub(me[0])) as f32 * K, (p[1].wrapping_sub(me[1])) as f32 * K, (p[2].wrapping_sub(me[2])) as f32 * K];
+        let dx = p[0].wrapping_sub(me[0]);
+        let dy = p[1].wrapping_sub(me[1]);
+        let dz = p[2].wrapping_sub(me[2]);
+        if dx.unsigned_abs() >= RANGE_FIXED || dy.unsigned_abs() >= RANGE_FIXED || dz.unsigned_abs() >= RANGE_FIXED {
+            continue;
+        }
+        let d = [dx as f32 * K, dy as f32 * K, dz as f32 * K];
         let dsq = d[1] * d[1] + d[0] * d[0] + d[2] * d[2];
         if !(best_d <= dsq) {
             best = Some(p);
