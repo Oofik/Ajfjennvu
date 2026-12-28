@@ -97,14 +97,15 @@ public final class CubeWorldActivity extends NativeActivity {
             return;
         }
 
-        Uri zipUri = data.getData();
-        if (zipUri == null && data.getClipData() != null && data.getClipData().getItemCount() > 0) {
-            zipUri = data.getClipData().getItemAt(0).getUri();
+        Uri pickedUri = data.getData();
+        if (pickedUri == null && data.getClipData() != null && data.getClipData().getItemCount() > 0) {
+            pickedUri = data.getClipData().getItemAt(0).getUri();
         }
-        if (zipUri == null) {
+        if (pickedUri == null) {
             writeStatus(basePath, "ERROR:The file picker returned no file.");
             return;
         }
+        final Uri zipUri = pickedUri;
         android.util.Log.i("CubeWorldAlpha", "Selected game archive URI scheme: " + zipUri.getScheme());
         Toast.makeText(this, "Importing Cube World Alpha…", Toast.LENGTH_LONG).show();
         new Thread(() -> {
