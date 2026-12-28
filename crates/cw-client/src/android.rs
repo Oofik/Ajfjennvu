@@ -1,9 +1,9 @@
 //! Android NativeActivity entrypoint and storage bootstrap.
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use jni::{
-    JavaVM,
+    jni_sig, jni_str, JavaVM,
     objects::{JObject, JString, JValue},
     refs::Global,
 };
@@ -59,8 +59,8 @@ fn import_game_folder(android_app: &AndroidApp, data_dir: &Path) -> Result<(), S
             let args = [JValue::Object(&path)];
             env.call_method(
                 activity.as_ref(),
-                "openGameFolderPicker",
-                "(Ljava/lang/String;)V",
+                jni_str!("openGameFolderPicker"),
+                jni_sig!("(Ljava/lang/String;)V"),
                 &args,
             )?;
             Ok(())
