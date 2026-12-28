@@ -68,7 +68,7 @@ pub fn touch_button_at(x: f64, y: f64, width: f64, height: f64) -> Option<TouchB
     let near = |center: [f32; 2], radius: f32| {
         let dx = x as f32 - center[0];
         let dy = y as f32 - center[1];
-        dx * dx + dy * dy <= radius * radius * 1.2
+        dx * dx + dy * dy <= radius * radius
     };
     for (index, center) in l.actions.iter().enumerate() {
         if near(*center, l.action_radius) {
