@@ -85,30 +85,36 @@ fn look_at_player(world: &World, entities: &mut BTreeMap<i64, EntityData>, state
     // Eight blocks in 16.16 fixed-point. Anything outside this axis-aligned cube cannot
     // beat the original strict 8-block spherical cutoff, so avoid float conversions there.
     const RANGE_FIXED: u64 = 8 * 65_536;
-    // `World::players` is built from the same entity map in ascending ID order at the start
-    // of this tick. Re-read each entity for its live position, but do not scan every monster
-    // just to find the small hostile-type-0 candidate set.
-    for player in &world.players {
-        let k = player.id;
-        if k == id {
-            continue;
-        }
-        let Some(o) = entities.get(&k) else { continue };
-        if o.0[0x50] != 0 || f32_at(&o.0, 0x15c) < 0.0 {
-            continue;
+    let mut consider = |k: i64, o: &EntityData| {
+        if k == id || o.0[0x50] != 0 || f32_at(&o.0, 0x15c) < 0.0 {
+            return;
         }
         let p = pos_at(&o.0);
         let dx = p[0].wrapping_sub(me[0]);
         let dy = p[1].wrapping_sub(me[1]);
         let dz = p[2].wrapping_sub(me[2]);
         if dx.unsigned_abs() >= RANGE_FIXED || dy.unsigned_abs() >= RANGE_FIXED || dz.unsigned_abs() >= RANGE_FIXED {
-            continue;
+            return;
         }
         let d = [dx as f32 * K, dy as f32 * K, dz as f32 * K];
         let dsq = d[1] * d[1] + d[0] * d[0] + d[2] * d[2];
         if !(best_d <= dsq) {
             best = Some(p);
             best_d = dsq;
+        }
+    };
+    if world.players.is_empty() {
+        // Standalone simulation calls may not have had the server's player snapshot populated.
+        for (&k, o) in entities.iter() {
+            consider(k, o);
+        }
+    } else {
+        // `World::players` is built from this entity map in ascending ID order at tick start.
+        // Re-read each entity for its live position, but do not scan every monster.
+        for player in &world.players {
+            if let Some(o) = entities.get(&player.id) {
+                consider(player.id, o);
+            }
         }
     }
     let e = entities.get_mut(&id).expect("creature");
