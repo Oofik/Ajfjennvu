@@ -20,8 +20,25 @@ use crate::options::{OptionKey, Options};
 use super::UiAction;
 
 /// The rows in drawing order with the key their arrows step (`None`: resolution).
+#[cfg(not(target_os = "android"))]
 pub const ROWS: [(&str, Option<OptionKey>); 11] = [
     ("Mode", Some(OptionKey::Fullscreen)),
+    ("Resolution", None),
+    ("Anti-aliasing", Some(OptionKey::AntiAliasing)),
+    ("Render Distance", Some(OptionKey::RenderDistance)),
+    ("Sound FX Volume", Some(OptionKey::SoundVolume)),
+    ("Music Volume", Some(OptionKey::MusicVolume)),
+    ("Camera Speed", Some(OptionKey::CameraSpeed)),
+    ("Camera Smoothness", Some(OptionKey::CameraSmoothness)),
+    ("Invert Y Axis", Some(OptionKey::InvertY)),
+    ("FPS Limit", Some(OptionKey::MinTimeStep)),
+    ("Language", Some(OptionKey::Language)),
+];
+
+/// Mobile devices are always fullscreen; row 0 is repurposed as the quality selector.
+#[cfg(target_os = "android")]
+pub const ROWS: [(&str, Option<OptionKey>); 11] = [
+    ("Quality", Some(OptionKey::Fullscreen)),
     ("Resolution", None),
     ("Anti-aliasing", Some(OptionKey::AntiAliasing)),
     ("Render Distance", Some(OptionKey::RenderDistance)),
@@ -60,7 +77,7 @@ impl OptionsMenu {
     /// 0x004d4de0 (called by the GameController ctor): copies the block, and the mode index
     /// becomes the *last* mode equal to the block's resolution (0 when none is).
     pub fn load(&mut self, options: &Options, modes: &[(i32, i32)]) {
-        self.modes = modes.to_vec();
+        self.modes = if cfg!(target_os = "android") { Vec::new() } else { modes.to_vec() };
         self.edited = *options;
         self.mode_index = 0;
         for (i, &(w, h)) in self.modes.iter().enumerate() {
@@ -116,16 +133,29 @@ impl OptionsMenu {
     pub fn values(&self) -> [String; 11] {
         let o = &self.edited;
         let pct = |v: i32| format!("{v}%");
+        let primary = if cfg!(target_os = "android") {
+            match o.fullscreen {
+                2 => "Medium",
+                3 => "Low",
+                4 => "Very Low",
+                _ => "High",
+            }.to_string()
+        } else if o.fullscreen == 0 {
+            "Windowed".to_string()
+        } else {
+            "Fullscreen".to_string()
+        };
+        let resolution = if cfg!(target_os = "android") {
+            "Native".to_string()
+        } else if self.modes.is_empty() {
+            String::new()
+        } else {
+            let (w, h) = self.modes[self.mode_index as usize % self.modes.len()];
+            format!("{w} x {h}")
+        };
         [
-            // `+0x1d4 == 0` → "Windowed".
-            if o.fullscreen == 0 { "Windowed" } else { "Fullscreen" }.to_string(),
-            // `w << L" x " << h` of the current mode (nothing when the list is empty).
-            if self.modes.is_empty() {
-                String::new()
-            } else {
-                let (w, h) = self.modes[self.mode_index as usize % self.modes.len()];
-                format!("{w} x {h}")
-            },
+            primary,
+            resolution,
             // `< 1` → "Disabled", else `2n << L"x"`.
             if o.anti_aliasing < 1 { "Disabled".to_string() } else { format!("{}x", o.anti_aliasing * 2) },
             pct(o.render_distance),
