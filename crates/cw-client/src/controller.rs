@@ -2482,6 +2482,10 @@ impl Controller {
             let g = self.ui.m.gui_root;
             self.ui.set_visible(g, pieces.gui.hud);
         }
+        #[cfg(target_os = "android")]
+        if pieces.hud_visible {
+            crate::mobile_hud::layout_game_ui(&mut self.ui, [self.screen[0] as f32, self.screen[1] as f32]);
+        }
         for (i, c) in self.scene.chunks.iter().enumerate() {
             if let Some(k) = self.chunk_keys.get_mut(i) {
                 *k = c.distance_key;
@@ -2495,7 +2499,11 @@ impl Controller {
         drop(poses_scope);
         let build_scope = profile::scope(Phase::BuildFrame);
         let player_position = nw.entities.get(&self.player.id).map(scene::entity_pos).unwrap_or([0; 3]);
-        let map_creatures = map_creatures(&nw.entities, &nw.states);
+        let map_creatures = if pieces.hud_visible || self.scene.mode == FrameMode::MapScreen {
+            map_creatures(&nw.entities, &nw.states)
+        } else {
+            Vec::new()
+        };
         drop(nw);
         let cb = cw_render::light::get_block(
             &*world,
@@ -2586,20 +2594,20 @@ impl Controller {
             previous_frustum: self.scene.previous_frustum,
             window,
             chunks,
-            chunk_props: pieces.chunk_props.clone(),
-            lights: pieces.lights.iter().map(|l| l.source()).collect(),
+            chunk_props: std::mem::take(&mut pieces.chunk_props),
+            lights: std::mem::take(&mut pieces.lights).into_iter().map(|l| l.source()).collect(),
             stars: self.stars.clone(),
             sun_texture: crate::assets::SUN_TEXTURE,
             shadow_texture: crate::assets::SHADOW_TEXTURE,
             cloud_model,
             cloud_model_size,
-            objects: pieces.objects.clone(),
+            objects: std::mem::take(&mut pieces.objects),
             creatures,
-            creature_order: pieces.creature_order.clone(),
-            creature_extras: pieces.creature_extras.clone(),
-            shadows: pieces.shadows.clone(),
-            ribbons: pieces.ribbons.clone(),
-            far_objects: pieces.far_objects.clone(),
+            creature_order: std::mem::take(&mut pieces.creature_order),
+            creature_extras: std::mem::take(&mut pieces.creature_extras),
+            shadows: std::mem::take(&mut pieces.shadows),
+            ribbons: std::mem::take(&mut pieces.ribbons),
+            far_objects: std::mem::take(&mut pieces.far_objects),
             map_pan: self.map_pan,
             map_zoom: self.player.camera.map_zoom,
             minimap_markers: Vec::new(),
@@ -2608,7 +2616,7 @@ impl Controller {
             gui_models,
             gui_creatures,
             hud_visible: pieces.hud_visible,
-            hud_models: pieces.hud_models.clone(),
+            hud_models: std::mem::take(&mut pieces.hud_models),
             map_compass: pieces.map_compass,
             map: Some(map_scene),
             world: &sampler,
@@ -2662,7 +2670,7 @@ impl Controller {
     /// (0x004b4ef0), the render position and rotation the tick smooths, the render origin
     /// `GC+0x1d8/+0x1e0`.
     fn pose_creatures(&mut self, entities: &BTreeMap<i64, EntityData>, states: &BTreeMap<i64, CreatureState>, order: &[i64], body_materials: &BTreeMap<i64, [f32; 4]>, extras: &mut Vec<ModelDraw>) -> Vec<CreatureInput> {
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(body_materials.len());
         for &id in order {
             let Some(e) = entities.get(&id) else { continue };
             // 0x004b39ee / 0x004b4e5b: a dead creature (and, on a white-cleared frame, anyone
@@ -2670,15 +2678,14 @@ impl Controller {
             if !scene::creatures::body_drawn(e, id, self.player.id, self.scene.white_clear) {
                 continue;
             }
+            // The creature pass has already applied the exact frustum/range test. The original
+            // only builds a pose when that pass marked the body as drawable.
+            let Some(&color) = body_materials.get(&id) else { continue };
             let st = states.get(&id);
             let (guard, haste) = cw_sim::util::guard_haste(states, id);
             let walk = self.walk.get(&id).copied().unwrap_or_default();
             let pet = st.map(|s| s.pet).filter(|p| *p != 0).and_then(|p| entities.get(&p));
-            // 0x004b5d81..0x004b5db2 (and 0x004b5cf3): the pose colour is the body material
-            // `esp+0x7f4` the creature pass computed (ground light 0x004718b0 in the alpha, times
-            // the world material). A creature the pass culled (0x004b4e1b) has none and is not
-            // drawn by the frame builder either.
-            let color = body_materials.get(&id).copied().unwrap_or([1.0; 4]);
+            // The colour is the exact body material computed by the creature pass.
             let inputs = PoseInputs {
                 models: &self.models,
                 dt_ms: self.frame_ms,
@@ -2717,10 +2724,8 @@ impl Controller {
             }
             // 0x004b5db7..0x004b5ef3: the spirit cubes, on this pose (the creature pass ran
             // before it), for a creature that pass drew.
-            if body_materials.contains_key(&id) {
-                let models = &self.models;
-                scene::creatures::posed_spirit_cubes(models.particle_cube(), e, &pose, |n| models.info(n as i32), color, extras);
-            }
+            let models = &self.models;
+            scene::creatures::posed_spirit_cubes(models.particle_cube(), e, &pose, |n| models.info(n as i32), color, extras);
             let parts: Vec<ModelDraw> = pose
                 .parts
                 .iter()
