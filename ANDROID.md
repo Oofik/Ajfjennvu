@@ -7,20 +7,37 @@ This branch adds an Android NativeActivity entry point for the Rust client. The 
 
 - Android 10 (API 29) or newer.
 - ARM64 device with Vulkan level 1 support.
-- The Android NDK and Rust target `aarch64-linux-android`.
+- Rust stable with the `aarch64-linux-android` target.
+- Android SDK Platform 30 and Build-Tools 30.0.3.
+- Android NDK 27.2.12479018.
+- Java/keytool for APK signing.
 - A legally obtained copy of the Cube World Alpha build from July 23, 2013.
+
+Android Studio is the easiest way to install the SDK components. In **Tools → SDK Manager**,
+install Android SDK Platform 30, Android SDK Build-Tools 30.0.3, Android SDK Platform-Tools,
+and NDK (Side by side) 27.2.12479018. The Android SDK's command-line tools can also install
+these packages using `sdkmanager`.
+
+Set `ANDROID_HOME` to your Android SDK folder and `ANDROID_NDK_HOME` to the installed NDK
+folder (the SDK folder's `ndk/27.2.12479018` subdirectory).
 
 ## Build an APK
 
-From the repository root:
+Clone this branch and build a **debug APK** (no personal release keystore is needed):
 
 ```sh
+git clone --branch android-port https://github.com/Oofik/Ajfjennvu.git
+cd Ajfjennvu
 rustup target add aarch64-linux-android
-cargo install cargo-apk
-cargo apk build -p cw-client --release
+cargo install cargo-apk --locked
+cargo apk build -p cw-client
 ```
 
-The APK is written under Cargo's `target` directory. GitHub Actions also builds an APK
+The default development profile uses the standard Android debug keystore; cargo-apk can
+create it when it does not exist. A release build requires a separately configured release
+keystore and should only be used when preparing a distributable release.
+
+The APK is written under Cargo's `target` directory. GitHub Actions also builds a debug APK
 for pushes to the `android-port` branch and uploads it as the
 `cubeworldalpha-android-apk` workflow artifact.
 
