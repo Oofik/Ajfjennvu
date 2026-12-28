@@ -134,7 +134,7 @@ pub fn update_creature(world: &mut World, entities: &mut BTreeMap<i64, EntityDat
     // creatureAttack 0x004cfd50, `modes::active_buff_effect`); expired buffs go. The effects
     // run in list order after the durations, as the loop interleaves them in the original;
     // nothing an effect does reaches this creature's buff list.
-    let mut live: Vec<Buff> = Vec::new();
+    let mut live: Vec<Buff> = Vec::with_capacity(st.buffs.len());
     st.buffs.retain_mut(|b| {
         let d = i32_at(b, 8).wrapping_sub(dt);
         w32(b, 8, d as u32);
@@ -243,12 +243,14 @@ pub fn update_creature(world: &mut World, entities: &mut BTreeMap<i64, EntityDat
     // 0x0053e9a3: threat decays 2.5e-4 per ms; an entry on a living creature stays at least
     // 0.01; entries on dead or missing creatures (id != 0) and entries at or below zero go.
     let dec = dt_f * 2.5e-4f32;
-    let present: BTreeMap<i64, Option<bool>> = st.threat.keys().chain(st.hits_landed.keys()).map(|k| (*k, entities.get(k).map(|c| 0.0 < f32_at(&c.0, 0x15c)))).collect();
     let e = entities.get_mut(&id).expect("creature");
+    // Resolve only the IDs already tracked by this creature. Building a temporary BTreeMap
+    // of the union every tick added another allocation and a tree insertion per threat/hit.
     st.threat.retain(|k, v| {
         *v -= dec;
         // An entry whose creature is missing is kept as it is.
-        let Some(living) = present[k] else { return true };
+        let Some(target) = entities.get(k) else { return true };
+        let living = 0.0 < f32_at(&target.0, 0x15c);
         if living && 0.01f32 > *v {
             *v = 0.01f32;
         }
@@ -260,7 +262,7 @@ pub fn update_creature(world: &mut World, entities: &mut BTreeMap<i64, EntityDat
         for _ in 0..dt {
             *v = (0.0f32 - *v) * 0.001f32 + *v;
         }
-        present[k] == Some(true)
+        entities.get(k).is_some_and(|target| 0.0 < f32_at(&target.0, 0x15c))
     });
     // 0x0053ecc2: a monster with no threat on it and HP left heals to full; not in the
     // client's world (0x0053ecc8, `world+0xb4`).
