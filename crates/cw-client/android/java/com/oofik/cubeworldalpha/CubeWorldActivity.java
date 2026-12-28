@@ -33,6 +33,7 @@ public final class CubeWorldActivity extends NativeActivity {
     // MIME type here: Samsung My Files and download providers do not always label ZIP files
     // consistently. The importer validates the actual archive and required game files.
     public void openGameZipPicker(String basePath) {
+        android.util.Log.i("CubeWorldAlpha", "openGameZipPicker entered; basePath present=" + (basePath != null));
         importBasePath = basePath;
         if (basePath == null || basePath.isEmpty()) {
             writeStatus(basePath, "ERROR:Android did not provide the app storage directory.");
@@ -43,6 +44,7 @@ public final class CubeWorldActivity extends NativeActivity {
     }
 
     private void launchGameZipPicker(String basePath) {
+        android.util.Log.i("CubeWorldAlpha", "Launching ACTION_GET_CONTENT picker");
         Intent getContent = new Intent(Intent.ACTION_GET_CONTENT);
         getContent.addCategory(Intent.CATEGORY_OPENABLE);
         getContent.setType("*/*");
@@ -53,6 +55,7 @@ public final class CubeWorldActivity extends NativeActivity {
             // ACTION_GET_CONTENT already launches the system file picker. Wrapping it in
             // another chooser can put an unnecessary app-selection screen in front of it.
             startActivityForResult(getContent, REQUEST_GAME_ZIP);
+            android.util.Log.i("CubeWorldAlpha", "ACTION_GET_CONTENT picker launch requested");
             return;
         } catch (ActivityNotFoundException | SecurityException error) {
             android.util.Log.w("CubeWorldAlpha", "GET_CONTENT picker unavailable; trying OPEN_DOCUMENT", error);
@@ -65,6 +68,7 @@ public final class CubeWorldActivity extends NativeActivity {
         openDocument.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         try {
             startActivityForResult(openDocument, REQUEST_GAME_ZIP);
+            android.util.Log.i("CubeWorldAlpha", "ACTION_OPEN_DOCUMENT fallback launch requested");
         } catch (ActivityNotFoundException | SecurityException fallbackError) {
             String message = "Could not open the Android file picker. "
                 + fallbackError.getClass().getSimpleName() + ": "
@@ -86,6 +90,7 @@ public final class CubeWorldActivity extends NativeActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        android.util.Log.i("CubeWorldAlpha", "onActivityResult request=" + requestCode + " result=" + resultCode);
         if (requestCode != REQUEST_GAME_ZIP) {
             return;
         }
