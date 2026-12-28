@@ -45,6 +45,7 @@
 
 #![allow(dead_code)]
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -399,12 +400,36 @@ pub fn parse_args(args: &[String]) -> Args {
 }
 
 /// The window, the controller, the devices and the loop state.
+/// How one Android / touchscreen pointer is interpreted by the game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TouchRole {
+    /// Menu and inventory pointer; a touch is a left click.
+    UiPointer,
+    /// Left-side virtual movement stick.
+    MoveStick,
+    /// Right-side camera drag; a stationary tap attacks.
+    Look,
+    /// Upper-right tap invokes the weapon skill (right mouse button).
+    SkillTap,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct TouchState {
+    role: TouchRole,
+    start: [f64; 2],
+    previous: [f64; 2],
+    moved: bool,
+}
+
 pub struct App {
     args: Args,
     window: Option<Arc<Window>>,
     controller: Option<Controller>,
     sink: Option<Box<dyn FrameSink>>,
+    #[cfg(not(target_os = "android"))]
     gilrs: Option<gilrs::Gilrs>,
+    /// Active touch points translated into the existing mouse / movement input model.
+    touches: HashMap<u64, TouchState>,
     /// `0x00766218`: the window has the focus.
     focused: bool,
     /// The mouse motion of this frame (`DIMOUSESTATE::lX/lY`).
@@ -506,7 +531,9 @@ impl App {
             window: None,
             controller: None,
             sink: None,
+            #[cfg(not(target_os = "android"))]
             gilrs: gilrs::Gilrs::new().ok(),
+            touches: HashMap::new(),
             focused: true,
             mouse_delta: [0.0; 2],
             cursor: [0.0; 2],
@@ -591,6 +618,12 @@ impl App {
     /// frame) and hidden while the cursor is not free; released otherwise.
     fn update_grab(&mut self, free: bool) {
         let Some(w) = &self.window else { return };
+        // Android has no desktop pointer to lock. Camera movement is supplied by touch drags.
+        if cfg!(target_os = "android") {
+            w.set_cursor_visible(false);
+            self.grabbed = false;
+            return;
+        }
         let want = !free && self.focused;
         if want == self.grabbed {
             return;
@@ -610,6 +643,7 @@ impl App {
     }
 
     /// gilrs into the stick axes (`+0x124..+0x130`, XInput range).
+    #[cfg(not(target_os = "android"))]
     fn poll_gamepad(&mut self) {
         let Some(g) = &mut self.gilrs else { return };
         while g.next_event().is_some() {}
@@ -698,6 +732,7 @@ impl App {
         #[cfg(not(feature = "debug-overlay"))]
         let overlay = false;
         self.update_grab(free || overlay);
+        #[cfg(not(target_os = "android"))]
         self.poll_gamepad();
         let Some(c) = self.controller.as_mut() else { return };
         if let Some((x, y)) = slot6_motion(free, self.focused && !overlay, self.cursor, self.mouse_delta) {
@@ -757,7 +792,10 @@ impl ApplicationHandler for App {
         if self.window.is_some() {
             return;
         }
-        let attrs = Window::default_attributes().with_title("Cube").with_inner_size(LogicalSize::new(800.0, 600.0)).with_maximized(true);
+        let mut attrs = Window::default_attributes().with_title("Cube World Alpha");
+        if !cfg!(target_os = "android") {
+            attrs = attrs.with_inner_size(LogicalSize::new(800.0, 600.0)).with_maximized(true);
+        }
         let window = match el.create_window(attrs) {
             Ok(w) => Arc::new(w),
             Err(e) => {
@@ -920,6 +958,110 @@ impl ApplicationHandler for App {
                 if down && let Some(t) = &event.text {
                     for u in t.encode_utf16() {
                         c.on_char(u);
+                    }
+                }
+            }
+            // Touch controls: menus use a tap-to-click pointer; in-world play uses a
+            // left virtual stick, right-side camera drag, attack taps and an upper-right
+            // skill tap. Coordinates are kept in the GUI's logical pixel space.
+            WindowEvent::Touch(touch) => {
+                let physical = self.window.as_ref().map_or((1u32, 1u32), |w| {
+                    let s = w.inner_size();
+                    (s.width.max(1), s.height.max(1))
+                });
+                let logical_width = f64::from(physical.0) / window_scale.max(1e-3);
+                let logical_height = f64::from(physical.1) / window_scale.max(1e-3);
+                let p = [
+                    touch.location.x / window_scale.max(1e-3),
+                    touch.location.y / window_scale.max(1e-3),
+                ];
+                match touch.phase {
+                    winit::event::TouchPhase::Started => {
+                        let role = if c.is_cursor_free() {
+                            TouchRole::UiPointer
+                        } else if p[0] < logical_width * 0.44 {
+                            TouchRole::MoveStick
+                        } else if p[0] > logical_width * 0.66 && p[1] < logical_height * 0.30 {
+                            TouchRole::SkillTap
+                        } else {
+                            TouchRole::Look
+                        };
+                        self.touches.insert(touch.id, TouchState {
+                            role,
+                            start: p,
+                            previous: p,
+                            moved: false,
+                        });
+                        match role {
+                            TouchRole::UiPointer => {
+                                self.cursor = p;
+                                self.focused = true;
+                                c.input.buttons[MouseButton::Left as usize] = true;
+                                c.on_mouse_move(p[0] as f32, p[1] as f32);
+                                c.on_mouse_down(MouseButton::Left);
+                            }
+                            TouchRole::MoveStick => c.input.left_stick = [0, 0],
+                            TouchRole::Look | TouchRole::SkillTap => {}
+                        }
+                    }
+                    winit::event::TouchPhase::Moved => {
+                        if let Some(state) = self.touches.get_mut(&touch.id) {
+                            let dx = p[0] - state.start[0];
+                            let dy = p[1] - state.start[1];
+                            if dx * dx + dy * dy > 64.0 {
+                                state.moved = true;
+                            }
+                            match state.role {
+                                TouchRole::UiPointer => self.cursor = p,
+                                TouchRole::MoveStick => {
+                                    let radius = (logical_height * 0.15).max(64.0);
+                                    let axis = |v: f64| (v / radius).clamp(-1.0, 1.0);
+                                    c.input.left_stick = [
+                                        (axis(dx) * 32767.0) as i32,
+                                        (-axis(dy) * 32767.0) as i32,
+                                    ];
+                                }
+                                TouchRole::Look => {
+                                    self.mouse_delta[0] += p[0] - state.previous[0];
+                                    self.mouse_delta[1] += p[1] - state.previous[1];
+                                }
+                                TouchRole::SkillTap => {}
+                            }
+                            state.previous = p;
+                        }
+                    }
+                    winit::event::TouchPhase::Ended | winit::event::TouchPhase::Cancelled => {
+                        if let Some(state) = self.touches.remove(&touch.id) {
+                            match state.role {
+                                TouchRole::UiPointer => {
+                                    self.cursor = p;
+                                    c.input.buttons[MouseButton::Left as usize] = false;
+                                    c.on_mouse_move(p[0] as f32, p[1] as f32);
+                                    c.on_mouse_up(MouseButton::Left);
+                                }
+                                TouchRole::MoveStick => {
+                                    if !self.touches.values().any(|t| t.role == TouchRole::MoveStick) {
+                                        c.input.left_stick = [0, 0];
+                                    }
+                                }
+                                TouchRole::Look => {
+                                    if touch.phase == winit::event::TouchPhase::Ended && !state.moved {
+                                        c.input.buttons[MouseButton::Left as usize] = true;
+                                        c.on_mouse_down(MouseButton::Left);
+                                        c.input.buttons[MouseButton::Left as usize] = false;
+                                        c.on_mouse_up(MouseButton::Left);
+                                    }
+                                }
+                                TouchRole::SkillTap => {
+                                    if touch.phase == winit::event::TouchPhase::Ended && !state.moved {
+                                        c.input.buttons[MouseButton::Right as usize] = true;
+                                        c.on_mouse_down(MouseButton::Right);
+                                        c.input.buttons[MouseButton::Right as usize] = false;
+                                        c.on_mouse_up(MouseButton::Right);
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
