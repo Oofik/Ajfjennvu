@@ -33,14 +33,14 @@ jobs:
         with:
           targets: aarch64-linux-android
 
-      - name: Install cargo-apk
-        run: cargo install cargo-apk --locked
+      - name: Install cargo-apk2
+        run: cargo install cargo-apk2 --locked --version 1.7.0
 
       - name: Build compact debug-signed APK
         env:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_DEV_STRIP: "symbols"
-        run: cargo apk build -p cw-client --lib
+        run: cargo apk2 build -p cw-client --lib
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
