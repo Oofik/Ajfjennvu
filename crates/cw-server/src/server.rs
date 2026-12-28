@@ -451,37 +451,50 @@ pub fn spawn_creatures_with(world: &mut World, entities: &mut BTreeMap<i64, Enti
     let n = world.zone(zx, zy).map_or(0, |z| z.spawns.len());
     let (day, time) = (world.day, world.time_of_day);
     for k in 0..n {
-        let mut s = {
-            let Some(z) = world.zone(zx, zy) else { return };
-            let Some(s) = z.spawns.get(k) else { return };
-            s.clone()
+        // Read the cheap scheduling and proximity fields first. Most records are either
+        // already spawned or outside their window/radius, so cloning the complete spawn here
+        // did needless work every world tick.
+        let (id, mut killed, killed_day, start_time, end_time, radius, position, mission_reseed) = {
+            let Some(s) = world.zone(zx, zy).and_then(|z| z.spawns.get(k)) else { return };
+            (
+                s.id(),
+                s.f38[0],
+                s.f38[1] as i32,
+                s.f38[2] as i32,
+                s.f38[3] as i32,
+                s.radius,
+                [s.x, s.y, s.z],
+                cell.is_some_and(|c| c.mission.f34 == 5 && s.appearance.flags & 0x1000 != 0),
+            )
         };
         // A time window (+0x40..+0x44) the time of day must fall in.
-        if s.f38[2] != s.f38[3] && (time < s.f38[2] as i32 || time > s.f38[3] as i32) {
+        if start_time != end_time && (time < start_time || time > end_time) {
             continue;
         }
-        let id = s.id();
         if entities.contains_key(&id) {
             continue;
         }
         // A spawn killed today (+0x38 counter, +0x3c day) does not come back before tomorrow.
-        if (s.f38[0] as i32) < 0 {
-            s.f38[0] = 0;
+        if (killed as i32) < 0 {
+            killed = 0;
             if let Some(z) = world.zone_mut(zx, zy) {
                 z.spawns[k].f38[0] = 0;
             }
         }
-        if s.f38[0] != 0 && s.f38[1] as i32 == day {
+        if killed != 0 && killed_day == day {
             continue;
         }
         // A player within the spawn's radius.
-        if !world.players.iter().any(|p| s.radius * s.radius > dist_sq(p.pos, [s.x, s.y, s.z])) {
+        if !world.players.iter().any(|p| radius * radius > dist_sq(p.pos, position)) {
             continue;
         }
-        if let Some(c) = cell
-            && c.mission.f34 == 5
-            && s.appearance.flags & 0x1000 != 0
-        {
+
+        // Only this mission-specific branch rewrites the stored spawn. Ordinary spawns remain
+        // borrowed from the zone and are never cloned just to construct their live entity.
+        let mut adjusted_spawn = None;
+        if mission_reseed {
+            let Some(c) = cell else { continue };
+            let Some(mut s) = world.zone(zx, zy).and_then(|z| z.spawns.get(k)).cloned() else { continue };
             if s.f28 != 6 {
                 s.level = c.mission.f3c;
                 s.b58 = c.mission.b40;
@@ -521,16 +534,28 @@ pub fn spawn_creatures_with(world: &mut World, entities: &mut BTreeMap<i64, Enti
             if let Some(z) = world.zone_mut(zx, zy) {
                 z.spawns[k] = s.clone();
             }
+            adjusted_spawn = Some(s);
         }
-        let e = entity_from_spawn(&s, (zx, zy), k as i32);
+
+        let (e, mut cs, ai_root) = if let Some(s) = adjusted_spawn.as_ref() {
+            let e = entity_from_spawn(s, (zx, zy), k as i32);
+            let cs = CreatureState::from_spawn(s);
+            let ai = cw_sim::behaviors_more::spawn_ai_behaviors(s.ai.as_ref(), &e, time);
+            (e, cs, ai)
+        } else {
+            let Some(s) = world.zone(zx, zy).and_then(|z| z.spawns.get(k)) else { continue };
+            let e = entity_from_spawn(s, (zx, zy), k as i32);
+            let cs = CreatureState::from_spawn(s);
+            let ai = cw_sim::behaviors_more::spawn_ai_behaviors(s.ai.as_ref(), &e, time);
+            (e, cs, ai)
+        };
         if verbose {
-            println!("Spawned creature {id} type {} level {} in zone {zx},{zy}", s.entity_type, s.level);
+            println!("Spawned creature {id} type {} level {} in zone {zx},{zy}", e.0[0x54], u16::from_le_bytes([e.0[0x180], e.0[0x181]]));
         }
-        let mut cs = CreatureState::from_spawn(&s);
-        // 0x00535f1b: the spawn radius (`spawn+0x08` into `creature+0x1d2c`).
-        cs.extra.spawn_radius = s.radius;
-        // The spawn's own AI tree (`spawn+0x109c`, 0x00535fc8) or the default list.
-        cs.ai_root = cw_sim::behaviors_more::spawn_ai_behaviors(s.ai.as_ref(), &e, world.time_of_day);
+        // 0x00535f1b: the spawn radius (spawn+0x08 into creature+0x1d2c).
+        cs.extra.spawn_radius = radius;
+        // The spawn's own AI tree (spawn+0x109c) or the default list.
+        cs.ai_root = ai_root;
         entities.insert(id, e);
         states.insert(id, cs);
         world.creature_ids.insert(id);
