@@ -48,7 +48,7 @@ use cw_net::EntityData;
 use cw_render::frame::{D3dMatrix, FixedVertex, ModelRef, IDENTITY};
 use cw_render::mesh::VoxelGrid;
 use cw_render::passes::{
-    CameraInputs, ChunkWindow, EmitterInput, HudModel, ModelDraw, PointLightSource, box_visible, draw_distance,
+    CameraInputs, ChunkWindow, HudModel, ModelDraw, PointLightSource, box_visible, draw_distance,
     sphere_visible,
 };
 use cw_sim::combat::CreatureState;
@@ -414,7 +414,6 @@ pub struct ScenePieces {
     /// The dynamic lights alone in gather order (`RenderInputs::dynamic_lights` as it is).
     pub dynamic_lights: Vec<PointLightSource>,
     /// Per ring record: the light emitters of its props (`RenderInputs::chunks[i].emitters`).
-    pub chunk_emitters: Vec<Vec<EmitterInput>>,
     /// Per ring record: near props drawn right after the chunk (`RenderInputs::chunks[i].props`).
     pub chunk_props: Vec<Vec<ModelDraw>>,
     /// Ground items, statics, the target marker (`RenderInputs::objects`).
@@ -519,12 +518,11 @@ pub fn chunk_walk(
     dt_ms: i32,
     rng: &mut MsvcRand,
     sounds: &mut Vec<SoundCue>,
-) -> (Vec<SceneLight>, Vec<Vec<EmitterInput>>) {
+) -> Vec<SceneLight> {
     let mut lights = Vec::new();
-    let mut emitters = vec![Vec::new(); gc.chunks.len()];
     let w = gc.window;
     if w.size <= 0 {
-        return (lights, emitters);
+        return lights;
     }
     let dist = draw_distance(&gc.camera);
     // These are frame-constant. Cloning the camera inside the nested chunk loop copied it
@@ -551,7 +549,6 @@ pub fn chunk_walk(
             for p in &c.props {
                 let pos = [p.x, p.y, p.z];
                 let lit = p.flags & 1 != 0;
-                emitters[idx].push(EmitterInput { position: pos, kind: p.kind as i32, emits_light: lit, color: p.f2c });
                 // 0x004ac75c..0x004acaab.
                 if lit && sphere_visible(&planes, &camera, pos, 16.0, dist) {
                     n += 33;
@@ -573,7 +570,7 @@ pub fn chunk_walk(
             }
         }
     }
-    (lights, emitters)
+    lights
 }
 
 /// `true` when `(phase + clock) / period` differs from `(phase + clock + dt) / period`: the
@@ -1180,8 +1177,7 @@ pub fn gather_scene(
     let mut out = ScenePieces::default();
     let d = daylight(gc.time_of_day_ms);
     // 0x004ac4c7..0x004ad434.
-    let (emitter_lights, emitters) = chunk_walk(gc, d, dt_ms, rng, &mut sounds);
-    out.chunk_emitters = emitters;
+    let emitter_lights = chunk_walk(gc, d, dt_ms, rng, &mut sounds);
     match gc.mode {
         // 0x004ad43a..0x004ad67f: the loading screen draws the GUI only.
         cw_render::passes::FrameMode::GuiOnly => {
