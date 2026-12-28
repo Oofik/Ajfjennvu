@@ -357,6 +357,7 @@ pub struct Controller {
     chunk_inputs: Vec<ChunkInput>,
     /// Converted light-source records and map-mesh events, reused between presents.
     render_lights: Vec<passes::PointLightSource>,
+    render_stars: Vec<[f32; 4]>,
     map_meshes: Vec<(ModelRef, Option<cw_render::mesh::ModelMesh>)>,
     /// Zones the tick changed, to mark for remeshing after the world lock is released.
     dirty_zones: std::collections::BTreeSet<(i32, i32)>,
@@ -595,6 +596,7 @@ impl Controller {
             ring_snapshot: Vec::new(),
             chunk_inputs: Vec::new(),
             render_lights: Vec::new(),
+            render_stars: Vec::new(),
             map_meshes: Vec::new(),
             dirty_zones: std::collections::BTreeSet::new(),
             remesh_all: false,
@@ -2601,6 +2603,9 @@ impl Controller {
         let mut render_lights = std::mem::take(&mut self.render_lights);
         render_lights.clear();
         render_lights.extend(pieces.lights.iter().map(|l| l.source()));
+        let mut render_stars = std::mem::take(&mut self.render_stars);
+        render_stars.clear();
+        render_stars.extend(self.stars.iter().copied());
         let mut inputs = RenderInputs {
             mode: self.scene.mode,
             screen: self.screen,
@@ -2616,7 +2621,7 @@ impl Controller {
             chunks,
             chunk_props: std::mem::take(&mut pieces.chunk_props),
             lights: render_lights,
-            stars: self.stars.clone(),
+            stars: render_stars,
             sun_texture: crate::assets::SUN_TEXTURE,
             shadow_texture: crate::assets::SHADOW_TEXTURE,
             cloud_model,
@@ -2652,6 +2657,7 @@ impl Controller {
         };
         self.chunk_inputs = std::mem::take(&mut inputs.chunks);
         self.render_lights = std::mem::take(&mut inputs.lights);
+        self.render_stars = std::mem::take(&mut inputs.stars);
         drop(inputs);
         self.assets = assets;
         if let Some(v) = map_view {
