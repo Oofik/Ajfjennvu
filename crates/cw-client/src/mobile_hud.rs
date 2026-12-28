@@ -411,4 +411,34 @@ mod tests {
             assert!(separation > layout.attack_radius + layout.action_radius);
         }
     }
+    #[test]
+    fn mobile_controls_scale_between_physical_and_logical_viewports() {
+        let physical = control_layout(1080.0, 2340.0);
+        let scale = 1080.0 / 800.0;
+        let logical = control_layout(800.0, 2340.0 / scale);
+        let close = |a: f32, b: f32| (a - b).abs() < 0.01;
+        assert!(close(physical.attack[0] / scale, logical.attack[0]));
+        assert!(close(physical.attack[1] / scale, logical.attack[1]));
+        assert!(close(physical.attack_radius / scale, logical.attack_radius));
+        for (a, b) in physical.actions.iter().zip(logical.actions.iter()) {
+            assert!(close(a[0] / scale, b[0]));
+            assert!(close(a[1] / scale, b[1]));
+        }
+    }
+
+    #[test]
+    fn all_five_combat_hit_regions_are_separate() {
+        let layout = control_layout(1080.0, 2340.0);
+        let mut buttons = vec![(layout.attack, layout.attack_radius)];
+        buttons.extend(layout.actions.iter().copied().map(|p| (p, layout.action_radius)));
+        for i in 0..buttons.len() {
+            for j in i + 1..buttons.len() {
+                let dx = buttons[i].0[0] - buttons[j].0[0];
+                let dy = buttons[i].0[1] - buttons[j].0[1];
+                let distance = (dx * dx + dy * dy).sqrt();
+                assert!(distance >= buttons[i].1 + buttons[j].1 - 0.01);
+            }
+        }
+    }
+
 }
