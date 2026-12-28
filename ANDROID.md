@@ -1,0 +1,63 @@
+# Android port (experimental)
+
+This branch adds an Android NativeActivity entry point for the Rust client. The target is
+64-bit ARM Android using winit 0.30 and wgpu's Vulkan backend.
+
+## Requirements
+
+- Android 10 (API 29) or newer.
+- ARM64 device with Vulkan level 1 support.
+- The Android NDK and Rust target `aarch64-linux-android`.
+- A legally obtained copy of the Cube World Alpha build from July 23, 2013.
+
+## Build an APK
+
+From the repository root:
+
+```sh
+rustup target add aarch64-linux-android
+cargo install cargo-apk
+cargo apk build -p cw-client --release
+```
+
+The APK is written under Cargo's `target` directory. GitHub Actions also builds an APK
+for pushes to the `android-port` branch and uploads it as the
+`cubeworldalpha-android-apk` workflow artifact.
+
+## Game data
+
+The application deliberately does not bundle proprietary game files. On first launch it
+creates an app-specific external storage directory. Copy the complete contents of your
+own Alpha game folder into:
+
+```text
+Android/data/com.oofik.cubeworldalpha/files/game/
+```
+
+The folder must contain at least the original `start.plx`, `data1.db`, `data2.db`,
+and the other data directories/files from the same Alpha build. Restart the app after
+copying the files. The app reads from this app-specific directory, not from arbitrary
+shared-storage paths.
+
+## Touch controls
+
+- In menus and inventory screens, tap to move the pointer and select.
+- In the world, drag on the left 44% of the screen to move.
+- Drag on the right side to rotate the camera.
+- Tap on the right side to attack.
+- Tap in the upper-right area to use the weapon skill.
+
+The first version uses gesture regions rather than an on-screen button overlay. Physical
+gamepad discovery is not enabled on Android because the current `gilrs` dependency does
+not implement Android input; touchscreen controls are the supported input path for now.
+
+## Current limitations
+
+This is a port-in-progress, not a verified release. The Android entry point, Vulkan
+selection, build packaging, app-specific game-data path, and initial gesture input are
+implemented, but a successful CI build and a real-device launch/render test are still
+required. Performance, audio output, pause/resume behavior, and all touch interactions
+must be tested on hardware before treating the port as complete.
+
+The project remains under its existing PolyForm Noncommercial License. This Android port
+does not change that license.
