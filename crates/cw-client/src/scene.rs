@@ -42,11 +42,12 @@ pub mod math;
 pub mod statics;
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use cw_math::rand::MsvcRand;
 use cw_net::EntityData;
 use cw_render::frame::{D3dMatrix, FixedVertex, ModelRef, IDENTITY};
-use cw_render::mesh::VoxelGrid;
+use cw_render::mesh::{ChunkBuild, VoxelGrid};
 use cw_render::passes::{
     CameraInputs, ChunkWindow, HudModel, ModelDraw, PointLightSource, box_visible, draw_distance,
     sphere_visible,
@@ -114,7 +115,7 @@ pub struct SceneChunk {
     pub distance_key: f32,
     /// `+0x240`: the chunk's props (`cw_render::mesh::chunk_props`: copies of the zone's
     /// props with `f28` set to their light), in list order.
-    pub props: Vec<Prop>,
+    pub build: Option<Arc<ChunkBuild>>,
 }
 
 /// What the gather needs of the pose object at `creature+0x1498` (the pose module's
@@ -546,7 +547,8 @@ pub fn chunk_walk(
                 c.distance_key = dist2_key(c.center, camera.position);
             }
             let mut n = 0i32;
-            for p in &c.props {
+            if let Some(build) = c.build.as_ref() {
+                for p in &build.props {
                 let pos = [p.x, p.y, p.z];
                 let lit = p.flags & 1 != 0;
                 // 0x004ac75c..0x004acaab.
@@ -566,6 +568,7 @@ pub fn chunk_walk(
                     && let Some(cue) = ambient_sound(p, tod, clock, dt_ms, rng)
                 {
                     sounds.push(cue);
+                }
                 }
             }
         }
@@ -972,7 +975,8 @@ pub fn terrain_props(
             continue;
         }
         let mut index = 0i32;
-        for p in &c.props {
+        let Some(build) = c.build.as_ref() else { continue };
+        for p in &build.props {
             index += 1;
             if p.kind == 0x3c {
                 // 0x004b1ebd: the world clock's second boundary (not per prop).
