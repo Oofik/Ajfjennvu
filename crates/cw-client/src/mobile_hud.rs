@@ -62,7 +62,7 @@ fn control_layout(width: f32, height: f32) -> ControlLayout {
     }
 }
 
-/// Map a logical-pixel touch to the same circles that the overlay draws.
+/// Map a viewport-pixel touch to the same circles that the overlay draws.
 pub fn touch_button_at(x: f64, y: f64, width: f64, height: f64) -> Option<TouchButton> {
     let l = control_layout(width as f32, height as f32);
     let near = |center: [f32; 2], radius: f32| {
