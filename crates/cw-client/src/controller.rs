@@ -46,7 +46,7 @@ use cw_net::EntityData;
 use cw_net::packet::ServerUpdate;
 use cw_render::frame::{D3dMatrix, FrameCommands, ModelRef};
 use cw_render::mesh::{ChunkBuild, VoxelGrid};
-use cw_render::passes::{self, AfterimageFields, ChunkBufferInput, ChunkInput, CreatureInput, FrameMode, ModelDraw, RenderInputs, WorldSampler};
+use cw_render::passes::{self, AfterimageFields, ChunkInput, CreatureInput, FrameMode, ModelDraw, RenderInputs, WorldSampler};
 use cw_render::pose::{self, PoseInputs, PoseState, WalkCycle};
 use cw_sim::combat::CreatureState;
 use cw_sim::projectile::Projectile;
@@ -353,6 +353,8 @@ pub struct Controller {
     render_chunks: Vec<(u64, Option<Arc<ChunkBuild>>)>,
     /// Snapshot of the worker-owned chunk ring, reused between presents.
     ring_snapshot: Vec<RingSnapshot>,
+    /// Per-frame chunk inputs; keep their allocation and Arc handles between presents.
+    chunk_inputs: Vec<ChunkInput>,
     /// Zones the tick changed, to mark for remeshing after the world lock is released.
     dirty_zones: std::collections::BTreeSet<(i32, i32)>,
     /// The join asked for every chunk to be remeshed.
@@ -588,6 +590,7 @@ impl Controller {
             chunk_keys: Vec::new(),
             render_chunks: Vec::new(),
             ring_snapshot: Vec::new(),
+            chunk_inputs: Vec::new(),
             dirty_zones: std::collections::BTreeSet::new(),
             remesh_all: false,
             map_state: cw_render::map::MapState::default(),
@@ -2556,31 +2559,24 @@ impl Controller {
         };
         let world_guard = shared.read_world();
         let world: &World = &world_guard;
-        let chunks: Vec<ChunkInput> = ring
-            .iter()
-            .map(|(_, coords, b)| match (coords, b) {
+        let mut chunks = std::mem::take(&mut self.chunk_inputs);
+        chunks.clear();
+        chunks.reserve(ring.len());
+        for (_, coords, build) in &ring {
+            let chunk = match (coords, build) {
                 (Some(c), Some(b)) => ChunkInput {
                     coords: *c,
                     has_buffers: true,
                     aabb_min: b.bounds_min,
                     aabb_max: b.bounds_max,
                     center: chunk_center(b),
-                    buffers: b
-                        .buffers
-                        .iter()
-                        .map(|s| ChunkBufferInput {
-                            z_base: s.base_z,
-                            vertex_count: s.vertices.len() as u32,
-                            opaque_primitives: (s.indices.len() / 3) as u32,
-                            water_primitives: (s.indices2.len() / 3) as u32,
-                            has_opaque: !s.indices.is_empty(),
-                            has_water: !s.indices2.is_empty(),
-                        })
-                        .collect(),
+                    build: Some(Arc::clone(b)),
+                    buffers: Vec::new(),
                 },
                 _ => ChunkInput { coords: coords.unwrap_or([-1, -1]), ..ChunkInput::default() },
-            })
-            .collect();
+            };
+            chunks.push(chunk);
+        }
         // The prologue 0x004ac2b0..0x004ac312: model-vector slot 0xa08 is the cloud when the
         // vector has it (its size `+0x44`/`+0x48`).
         let (cloud_model, cloud_model_size) = match self.models.models.get(crate::assets::CLOUD_MODEL as usize) {
@@ -2597,7 +2593,7 @@ impl Controller {
             player_position,
             state: &self.map_state,
         };
-        let inputs = RenderInputs {
+        let mut inputs = RenderInputs {
             mode: self.scene.mode,
             screen: self.screen,
             white_clear: self.scene.white_clear,
@@ -2646,6 +2642,7 @@ impl Controller {
             FrameMode::World if inputs.hud_visible => Some(passes::minimap_view(&inputs)),
             _ => None,
         };
+        self.chunk_inputs = std::mem::take(&mut inputs.chunks);
         drop(inputs);
         self.assets = assets;
         if let Some(v) = map_view {
