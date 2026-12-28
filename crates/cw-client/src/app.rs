@@ -1182,7 +1182,10 @@ impl ApplicationHandler for App {
                             }
                             TouchRole::MoveStick => c.input.left_stick = [0, 0],
                             TouchRole::ActionKey(key) => {
-                                self.pending_mobile_key_release[key as usize] = false;
+                                #[cfg(target_os = "android")]
+                                {
+                                    self.pending_mobile_key_release[key as usize] = false;
+                                }
                                 c.input.press(key);
                             },
                             TouchRole::Look | TouchRole::Attack => {}
@@ -1227,14 +1230,19 @@ impl ApplicationHandler for App {
                                 }
                                 TouchRole::Look => {}
                                 TouchRole::ActionKey(key) => {
-                                    if !self.touches.values().any(|t| t.role == TouchRole::ActionKey(key)) {
-                                        if touch.phase == winit::event::TouchPhase::Cancelled {
-                                            self.pending_mobile_key_release[key as usize] = false;
-                                            c.input.release(key);
-                                        } else {
-                                            self.pending_mobile_key_release[key as usize] = true;
+                                    #[cfg(target_os = "android")]
+                                    {
+                                        if !self.touches.values().any(|t| t.role == TouchRole::ActionKey(key)) {
+                                            if touch.phase == winit::event::TouchPhase::Cancelled {
+                                                self.pending_mobile_key_release[key as usize] = false;
+                                                c.input.release(key);
+                                            } else {
+                                                self.pending_mobile_key_release[key as usize] = true;
+                                            }
                                         }
                                     }
+                                    #[cfg(not(target_os = "android"))]
+                                    c.input.release(key);
                                 },
                                 TouchRole::Attack => {
                                     if touch.phase == winit::event::TouchPhase::Cancelled {
