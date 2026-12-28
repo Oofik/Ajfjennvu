@@ -715,14 +715,14 @@ pub fn combat_update(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
     let engaged;
     if target.is_none() {
         let mut found: Option<i64> = None;
-        if (hostile != 5 || parent == 0) && cs.search_ms <= 0 {
+        if (hostile != 5 || parent == 0) && cs.search_ms <= 0 && !calm {
             // 0x00403343: the nearest enemy in range and in sight.
             let my_pos = pos_at(&me.0);
             let mut best = cs.range * cs.range;
-            // Performance note for a future optimizer: every creature of the world is tested,
-            // with a line-of-sight sweep for each candidate closer than the best so far.
-            // BTreeMap iteration preserves the entity-id order the copied key vector had,
-            // without allocating a new Vec or performing a second tree lookup per candidate.
+            let axis_range = cs.range.abs();
+            // Iteration remains in ascending entity-id order, preserving tie selection.
+            // The axis-aligned range test rejects most distant entities before 3-D distance,
+            // state-map lookup, guard scaling, and the line-of-sight sweep.
             for (&k, o) in entities.iter() {
                 if k == id {
                     continue;
@@ -731,11 +731,14 @@ pub fn combat_update(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
                     continue;
                 }
                 let d = diff_blocks(pos_at(&o.0), my_pos);
+                if !(d[0].abs() < axis_range && d[1].abs() < axis_range && d[2].abs() < axis_range) {
+                    continue;
+                }
                 let raw_dsq = (d[1] * d[1] + d[0] * d[0]) + d[2] * d[2];
                 // Block-power penalties only increase squared distance (their divisor is
                 // clamped to 0.1..1). Reject already-too-far candidates before the state-map
                 // lookup and exponentiation.
-                if calm || !(best > raw_dsq) {
+                if !(best > raw_dsq) {
                     continue;
                 }
                 let mut dsq = raw_dsq;
