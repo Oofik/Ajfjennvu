@@ -43,10 +43,10 @@ fn control_layout(width: f32, height: f32) -> ControlLayout {
         (h * 0.81).min(h - attack_radius - 10.0).max(attack_radius + 10.0),
     ];
     let offsets = [
-        [-1.60, -1.25],
-        [-0.65, -1.90],
-        [0.35, -1.90],
-        [1.30, -1.25],
+        [-2.80, -1.70],
+        [-1.00, -3.00],
+        [1.00, -3.00],
+        [2.80, -1.70],
     ];
     let actions = offsets.map(|[x, y]| [
         (attack[0] + x * action_radius).clamp(action_radius + 5.0, w - action_radius - 5.0),
