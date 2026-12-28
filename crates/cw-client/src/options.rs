@@ -273,6 +273,8 @@ impl Options {
             *v = v.wrapping_add(1) % 2;
         }
         match (key, right) {
+            #[cfg(target_os = "android")]
+            (OptionKey::Fullscreen, _) => unreachable!("Android quality was handled above"),
             #[cfg(not(target_os = "android"))]
             (OptionKey::Fullscreen, _) => toggle_mod(&mut self.fullscreen),
             (OptionKey::AntiAliasing, false) => down(&mut self.anti_aliasing, 1, 0),
