@@ -55,11 +55,8 @@ public final class CubeWorldActivity extends NativeActivity {
         }
     }
 
-    // Can also be invoked by the native layer if the user later needs to re-import game data.
-    public void openGameZipPicker(String basePath) {
-    // GET_CONTENT is intended for importing a copy of a file into the app. Do not filter by
-    // MIME type here: Samsung My Files and download providers do not always label ZIP files
-    // consistently. The importer validates the actual archive and required game files.
+    // Open Android's system file picker without a MIME filter because some providers
+    // label ZIP archives inconsistently. The importer validates the selected archive.
     public void openGameZipPicker(String basePath) {
         android.util.Log.i("CubeWorldAlpha", "openGameZipPicker entered; basePath present=" + (basePath != null));
         importBasePath = basePath;
