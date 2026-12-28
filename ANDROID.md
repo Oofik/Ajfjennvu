@@ -39,14 +39,14 @@ The CI workflow builds a compact, debug-signed APK and uploads it as the
 ## Game data
 
 The application deliberately does not bundle proprietary game files. On first launch, when
-the required files are not already installed, Android's system folder picker opens. Select
-the extracted **Updated Cube World Alpha** folder (not the ZIP file) and tap **Use this folder**.
-The app copies the game data into its app-specific storage and starts the game automatically.
+the required files are not already installed, Android's system file picker opens. Select
+**Updated Cube World Alpha.zip** from Downloads. The app extracts the archive into its
+app-specific storage and starts the game automatically; do not extract the ZIP first.
 
-The importer also accepts the archive's optional one-level outer folder. It checks for
-`start.plx`, `gui.plx`, `cursor.plx`, `data1.db`, and `data3.db` before copying. Windows
-`.exe` and `.dll` files are skipped because they are not used on Android. No root access,
-ADB, Termux, or manual access to `Android/data` is required.
+The importer checks for `start.plx`, `gui.plx`, `cursor.plx`, `data1.db`, and `data3.db`
+and accepts the archive's optional outer folder. Windows `.exe` and `.dll` files are skipped
+because they are not used on Android. ZIP paths are checked before extraction, and extraction
+is limited to 256 MB. No root access, ADB, Termux, or manual access to `Android/data` is required.
 
 ## Touch controls
 
@@ -62,7 +62,7 @@ not implement Android input; touchscreen controls are the supported input path f
 
 ## Current limitations
 
-This is a port-in-progress, not a verified release. The Android folder-import flow and APK
+This is a port-in-progress, not a verified release. The Android ZIP-import flow and APK
 packaging are implemented at source level, but the importer still needs real-device testing.
 A successful CI build does not prove that the Samsung file picker, copy operation, GPU
 initialization, or rendering works on hardware. Performance, audio output, pause/resume
