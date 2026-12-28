@@ -456,7 +456,7 @@ pub fn spawn_creatures_with(world: &mut World, entities: &mut BTreeMap<i64, Enti
         // already spawned or outside their window/radius, so cloning the complete spawn here
         // did needless work every world tick.
         let (id, mut killed, killed_day, start_time, end_time, radius, position, mission_reseed) = {
-            let Some(s) = world.zone(zx, zy).and_then(|z| z.spawns.get(k)) else { return };
+            let Some(s) = world.zone(zx, zy).and_then(|z| z.spawns.get(k)) else { continue };
             (
                 s.id(),
                 s.f38[0],
@@ -551,7 +551,7 @@ pub fn spawn_creatures_with(world: &mut World, entities: &mut BTreeMap<i64, Enti
             (e, cs, ai)
         };
         if verbose {
-            println!("Spawned creature {id} type {} level {} in zone {zx},{zy}", e.0[0x54], u16::from_le_bytes([e.0[0x180], e.0[0x181]]));
+            println!("Spawned creature {id} type {} level {} in zone {zx},{zy}", i32_at(&e.0, 0x54), i32_at(&e.0, 0x180));
         }
         // 0x00535f1b: the spawn radius (spawn+0x08 into creature+0x1d2c).
         cs.extra.spawn_radius = radius;
