@@ -527,16 +527,18 @@ pub fn chunk_walk(
         return (lights, emitters);
     }
     let dist = draw_distance(&gc.camera);
+    // These are frame-constant. Cloning the camera inside the nested chunk loop copied it
+    // once per visited chunk.
+    let camera = gc.camera.clone();
+    let planes = gc.previous_frustum;
+    let clock = gc.clock_ms;
+    let tod = gc.time_of_day_ms;
     for x in w.origin[0]..w.origin[0] + w.size {
         for y in w.origin[1]..w.origin[1] + w.size {
             if x < 0 || y < 0 || x >= 0x80000 || y >= 0x80000 {
                 continue;
             }
             let idx = ring_index(&w, x, y);
-            let camera = gc.camera.clone();
-            let planes = gc.previous_frustum;
-            let clock = gc.clock_ms;
-            let tod = gc.time_of_day_ms;
             let Some(c) = gc.chunks.get_mut(idx) else { continue };
             // 0x004ac665..0x004ac73c.
             if c.has_buffers
