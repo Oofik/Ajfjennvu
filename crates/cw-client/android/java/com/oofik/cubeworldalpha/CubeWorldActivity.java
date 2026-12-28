@@ -29,20 +29,37 @@ public final class CubeWorldActivity extends NativeActivity {
     private String importBasePath;
 
     // Called from Rust on Android's UI thread before the native game loop starts.
+    // The user's game data is bundled inside this APK under "Updated Cube World Alpha/".
+    // Read this installed APK directly and import the embedded files into private app storage.
     public void openGameZipPicker(String basePath) {
         importBasePath = basePath;
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("*/*");
-        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
-            "application/zip", "application/x-zip-compressed", "application/octet-stream"
-        });
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        final Uri bundledApkUri;
         try {
-            startActivityForResult(intent, REQUEST_GAME_ZIP);
-        } catch (ActivityNotFoundException error) {
-            writeStatus(basePath, "ERROR:Android does not provide a file picker.");
+            bundledApkUri = Uri.fromFile(new File(getApplicationInfo().sourceDir));
+        } catch (Exception error) {
+            writeStatus(basePath, "ERROR:Cannot locate the installed APK: "
+                + (error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage()));
+            return;
         }
+
+        Toast.makeText(this, "Installing bundled Cube World Alpha data…", Toast.LENGTH_LONG).show();
+        new Thread(() -> {
+            String result;
+            try {
+                importSelectedZip(bundledApkUri, new File(basePath));
+                result = "OK";
+            } catch (Exception error) {
+                result = "ERROR:" + (error.getMessage() == null
+                    ? error.getClass().getSimpleName() : error.getMessage());
+            }
+            writeStatus(basePath, result);
+            final String message = result.equals("OK")
+                ? "Game data installed. Starting Cube World Alpha…"
+                : "Game-data installation failed: " + result.substring("ERROR:".length());
+            runOnUiThread(() ->
+                Toast.makeText(CubeWorldActivity.this, message, Toast.LENGTH_LONG).show()
+            );
+        }, "cw-bundled-game-import").start();
     }
 
     // Rust calls this when startup fails before the game window can be shown.
