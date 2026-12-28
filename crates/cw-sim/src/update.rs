@@ -243,7 +243,6 @@ pub fn update_creature(world: &mut World, entities: &mut BTreeMap<i64, EntityDat
     // 0x0053e9a3: threat decays 2.5e-4 per ms; an entry on a living creature stays at least
     // 0.01; entries on dead or missing creatures (id != 0) and entries at or below zero go.
     let dec = dt_f * 2.5e-4f32;
-    let e = entities.get_mut(&id).expect("creature");
     // Resolve only the IDs already tracked by this creature. Building a temporary BTreeMap
     // of the union every tick added another allocation and a tree insertion per threat/hit.
     st.threat.retain(|k, v| {
@@ -264,6 +263,7 @@ pub fn update_creature(world: &mut World, entities: &mut BTreeMap<i64, EntityDat
         }
         entities.get(k).is_some_and(|target| 0.0 < f32_at(&target.0, 0x15c))
     });
+    let e = entities.get_mut(&id).expect("creature");
     // 0x0053ecc2: a monster with no threat on it and HP left heals to full; not in the
     // client's world (0x0053ecc8, `world+0xb4`).
     if !world.is_client && e.0[0x50] == 1 && f32_at(&e.0, 0x15c) > 0.0 && st.threat.is_empty() {
