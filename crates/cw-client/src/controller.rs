@@ -213,6 +213,10 @@ pub trait FrameSink {
     /// Mobile touch controls drawn over the game scene, when gameplay is active.
     fn set_mobile_hud(&mut self, _visible: bool, _stick: [i32; 2]) {}
 
+    /// Mobile quality: 0/1 High, 2 Medium, 3 Low, 4 Very Low.
+    #[cfg(target_os = "android")]
+    fn set_mobile_quality(&mut self, _quality: i32) {}
+
     /// Read the next presented frame back (the port's `--shot-at`; nothing by default).
     fn request_capture(&mut self) {}
 
