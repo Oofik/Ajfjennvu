@@ -143,8 +143,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         mesh.ring(knob_x, knob_y, joy_r * 0.34, 2.2, [0.96, 0.70, 0.43, 0.92], 32);
         mesh.disc(knob_x, knob_y, joy_r * 0.075, [1.0, 0.83, 0.62, 0.72], 20);
 
-        // Large right-side action circle and two smaller auxiliary circles.
-        let attack_x = w * 0.865;
+        // Large right-side claw button, with a compact row of auxiliary action circles
+        // to its left. This follows the thumb-zone composition of The Wolf's mobile HUD.
+        let attack_x = w * 0.895;
         let attack_y = h * 0.805;
         let attack_r = (h * 0.096).clamp(50.0, 106.0);
         mesh.button(attack_x, attack_y, attack_r);
@@ -159,9 +160,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             );
         }
 
-        let small_r = (h * 0.052).clamp(30.0, 58.0);
-        let skill_x = w * 0.735;
-        let skill_y = h * 0.79;
+        let small_r = (h * 0.048).clamp(28.0, 54.0);
+        let skill_x = w * 0.635;
+        let skill_y = h * 0.835;
         mesh.button(skill_x, skill_y, small_r);
         mesh.line(
             [skill_x - small_r * 0.20, skill_y + small_r * 0.30],
@@ -176,10 +177,15 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             [0.96, 0.73, 0.49, 0.94],
         );
 
-        let utility_x = w * 0.795;
-        let utility_y = h * 0.655;
-        mesh.button(utility_x, utility_y, small_r * 0.92);
-        mesh.paw(utility_x, utility_y, small_r * 0.92);
+        let utility_x = w * 0.725;
+        let utility_y = h * 0.835;
+        mesh.button(utility_x, utility_y, small_r);
+        mesh.paw(utility_x, utility_y, small_r);
+
+        let guard_x = w * 0.815;
+        let guard_y = h * 0.835;
+        mesh.button(guard_x, guard_y, small_r);
+        mesh.shield(guard_x, guard_y, small_r);
 
         self.vertices = mesh.vertices;
         self.cached_size = Some((width, height));
@@ -265,6 +271,23 @@ impl MeshBuilder {
             self.disc(cx + x * radius, cy + y * radius, toe, color, 18);
         }
         self.disc(cx, cy + radius * 0.16, radius * 0.23, color, 24);
+    }
+
+    fn shield(&mut self, cx: f32, cy: f32, radius: f32) {
+        let color = [0.98, 0.76, 0.55, 0.94];
+        let top = [cx, cy - radius * 0.42];
+        let upper_left = [cx - radius * 0.30, cy - radius * 0.27];
+        let upper_right = [cx + radius * 0.30, cy - radius * 0.27];
+        let lower_left = [cx - radius * 0.23, cy + radius * 0.20];
+        let lower_right = [cx + radius * 0.23, cy + radius * 0.20];
+        let bottom = [cx, cy + radius * 0.43];
+        let thickness = (radius * 0.10).max(2.0);
+        self.line(top, upper_left, thickness, color);
+        self.line(top, upper_right, thickness, color);
+        self.line(upper_left, lower_left, thickness, color);
+        self.line(upper_right, lower_right, thickness, color);
+        self.line(lower_left, bottom, thickness, color);
+        self.line(lower_right, bottom, thickness, color);
     }
 }
 
