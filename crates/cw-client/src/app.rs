@@ -59,8 +59,6 @@ use winit::event::{DeviceEvent, DeviceId, ElementState, MouseScrollDelta, Window
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Window, WindowId};
-#[cfg(target_os = "android")]
-use winit::platform::android::ActiveEventLoopExtAndroid;
 
 use crate::controller::{Controller, FrameResources, FrameSink, PARTICLE_CUBE, default_game_dir};
 use crate::input::{MouseButton, dik, vk};
@@ -811,21 +809,11 @@ impl ApplicationHandler for App {
         if self.window.is_some() {
             return;
         }
-        // Do not block android_main waiting for the Java Activity result. Start the picker
-        // asynchronously and let winit continue polling Android lifecycle events.
+        // The Java NativeActivity starts the system picker from onCreate when data is missing.
+        // Keep the native event loop responsive while the picker/import worker completes.
         #[cfg(target_os = "android")]
         if !crate::android::game_data_installed(std::path::Path::new("game")) {
-            if !self.android_import_started {
-                self.android_import_started = true;
-                let result = std::env::current_dir()
-                    .map_err(|error| format!("cannot resolve Android app data directory: {error}"))
-                    .and_then(|data_dir| crate::android::begin_game_zip_import(el.android_app(), &data_dir));
-                if let Err(error) = result {
-                    self.startup_error = Some(error);
-                    el.exit();
-                    return;
-                }
-            }
+            self.android_import_started = true;
             el.set_control_flow(ControlFlow::WaitUntil(
                 Instant::now() + Duration::from_millis(250),
             ));
