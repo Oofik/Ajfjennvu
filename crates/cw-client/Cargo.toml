@@ -32,11 +32,6 @@ launch_mode = "singleTop"
 [[package.metadata.android.uses_permission]]
 name = "android.permission.INTERNET"
 
-[[package.metadata.android.uses_feature]]
-name = "android.hardware.vulkan.level"
-required = true
-version = 1
-
 [dependencies]
 cw-formats = { path = "../cw-formats" }
 cw-net = { path = "../cw-net" }
