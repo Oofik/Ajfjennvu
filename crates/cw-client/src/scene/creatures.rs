@@ -302,14 +302,16 @@ pub fn airship_draw(ctx: &SceneCtx, a: &Airship) -> Option<ModelDraw> {
 /// 88c is open (`0x0044be20`); then `0x004aba90` sorts it far → near (predicate
 /// `a.dist > b.dist`).
 pub fn creature_list(ctx: &SceneCtx) -> Vec<i64> {
+    // The original ultimately empties the list for these panels. Do the same gate before
+    // building per-creature distances and sorting; no pass effects are generated for an empty list.
+    if ctx.gc.gui.hides_creatures() {
+        return Vec::new();
+    }
     let cam = ctx.gc.camera.position;
     let mut list: Vec<(i64, f32)> = Vec::with_capacity(ctx.entities.len());
     for (&id, e) in ctx.entities {
         let d = length_sq(float_from_fixed(sub3(render_pos(ctx, id, e), cam)));
         list.push((id, d));
-    }
-    if ctx.gc.gui.hides_creatures() {
-        list.clear();
     }
     cw_math::sort::msvc_sort(&mut list, |a, b| a.1 > b.1);
     list.into_iter().map(|(id, _)| id).collect()
