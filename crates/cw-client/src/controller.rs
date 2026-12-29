@@ -363,6 +363,7 @@ pub struct Controller {
     map_meshes: Vec<(ModelRef, Option<cw_render::mesh::ModelMesh>)>,
     /// Scene draw lists reused between frames.
     scene_pieces_scratch: scene::ScenePieces,
+    frame_scratch: cw_render::frame::FrameCommands,
     /// Per-frame creature records for the world map/minimap, retaining vector capacity.
     map_creatures_scratch: Vec<cw_render::map::MapCreature>,
     /// Viewport used for the last mobile quick-slot layout.
@@ -608,6 +609,7 @@ impl Controller {
             render_stars: Vec::new(),
             map_meshes: Vec::new(),
             scene_pieces_scratch: scene::ScenePieces::default(),
+            frame_scratch: cw_render::frame::FrameCommands::default(),
             map_creatures_scratch: Vec::new(),
             mobile_hud_screen: None,
             dirty_zones: std::collections::BTreeSet::new(),
@@ -2702,7 +2704,8 @@ impl Controller {
             map: Some(map_scene),
             world: &sampler,
         };
-        let frame = passes::build_frame(&inputs);
+        let frame_output = std::mem::take(&mut self.frame_scratch);
+        let frame = passes::build_frame_with_output(&inputs, frame_output);
         // The map's side effects (`cube::WorldMap::draw 0x005fc1b0`: clock, tile fades, stored
         // matrices) for the view this frame drew: the full map (0x004ae004) or the minimap
         // (0x004babaf, when the HUD shows).
@@ -2760,6 +2763,7 @@ impl Controller {
         let upload = crate::assets::take_upload(&mut self.assets);
         let resources = FrameResources { chunks: &self.render_chunks, models: &self.models, map_meshes: &map_meshes, upload };
         sink.render(&frame, resources);
+        self.frame_scratch = frame;
         self.map_meshes = map_meshes;
         self.ring_snapshot = ring;
         self.map_creatures_scratch = map_creatures;
