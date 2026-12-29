@@ -89,7 +89,18 @@ pub struct ExecSink {
 impl ExecSink {
     pub fn new(window: Arc<Window>) -> Result<ExecSink, String> {
         let size = window.inner_size();
-        let ctx = GpuContext::new(window, size.width, size.height, false).map_err(|e| e.to_string())?;
+        // FIFO presentation synchronizes Android frames with display refresh; desktop keeps
+        // the original immediate/mailbox behaviour and the game's own frame limiter.
+        let ctx = GpuContext::new(window, size.width, size.height, cfg!(target_os = "android"))
+            .map_err(|e| e.to_string())?;
+        #[cfg(target_os = "android")]
+        {
+            let adapter = ctx.adapter.get_info();
+            eprintln!(
+                "cw-client Android GPU: {} ({:?}), present mode {:?}",
+                adapter.name, adapter.backend, ctx.config.present_mode
+            );
+        }
         let exec = Executor::new(&ctx.device, &ctx.queue, ctx.color_format());
         let res = Resources::new(&ctx.device, exec.color_format());
         Ok(ExecSink { ctx, exec, res, chunk_versions: Vec::new(),
