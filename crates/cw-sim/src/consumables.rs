@@ -154,12 +154,19 @@ pub fn player_zones<'a>(world: &World, players: impl Iterator<Item = &'a EntityD
 pub fn player_zones_into<'a>(
     world: &World,
     players: impl Iterator<Item = &'a EntityData>,
+    current: &EntityData,
     out: &mut Vec<(i32, i32)>,
 ) {
     out.clear();
-    for player in players {
+    // The original filters the other-entity map, then chains the current creature last.
+    // Preserve that inclusion for a player who is themselves in sneak mode.
+    for player in players.chain(std::iter::once(current)) {
+        if player.0[0x50] != 0 { continue; }
         let pos = pos_at(&player.0);
-        let (zx, zy) = (((pos[0] / 65536) as i32) / 256, ((pos[1] / 65536) as i32) / 256);
+        let block_x = pos[0].div_euclid(65536);
+        let block_y = pos[1].div_euclid(65536);
+        let zx = block_x.div_euclid(256) as i32;
+        let zy = block_y.div_euclid(256) as i32;
         for x in zx - 1..=zx + 1 {
             for y in zy - 1..=zy + 1 {
                 if world.zone(x, y).is_some() {
