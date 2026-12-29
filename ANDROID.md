@@ -33,8 +33,11 @@ cargo install cargo-apk2 --locked --version 1.7.0
 cargo apk2 build -p cw-client --lib
 ```
 
-The CI workflow builds a compact, debug-signed APK and uploads it as the
-`cubeworldalpha-android-apk` workflow artifact.
+The CI workflow builds the optimized Cargo `release` profile (maximum optimization,
+thin LTO and one codegen unit), signs the test APK with a temporary per-run key, and
+uploads it as the `cubeworldalpha-android-apk` workflow artifact. Because that signing
+key is intentionally temporary, a newer CI artifact may require uninstalling an older
+CI-signed copy before installing it.
 
 ## Game data
 
