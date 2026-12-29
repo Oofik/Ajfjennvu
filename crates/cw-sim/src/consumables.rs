@@ -154,7 +154,7 @@ pub fn player_zones<'a>(world: &World, players: impl Iterator<Item = &'a EntityD
 pub fn player_zones_into<'a>(
     world: &World,
     players: impl Iterator<Item = &'a EntityData>,
-    current: &EntityData,
+    current: &'a EntityData,
     out: &mut Vec<(i32, i32)>,
 ) {
     out.clear();
@@ -165,8 +165,8 @@ pub fn player_zones_into<'a>(
         let pos = pos_at(&player.0);
         // Match the original helper's truncating divisions exactly, including negative
         // fixed-point coordinates; floor division would shift zones at negative boundaries.
-        let zx = (((pos[0] / 65536) as i32) / 256);
-        let zy = (((pos[1] / 65536) as i32) / 256);
+        let zx = ((pos[0] / 65536) as i32) / 256;
+        let zy = ((pos[1] / 65536) as i32) / 256;
         for x in zx - 1..=zx + 1 {
             for y in zy - 1..=zy + 1 {
                 if world.zone(x, y).is_some() {
