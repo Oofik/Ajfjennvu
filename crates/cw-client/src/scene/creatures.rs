@@ -272,7 +272,7 @@ pub fn creature_pass_with(
         out.creature_extras.extend(airship_draw(ctx, a));
     }
     // 0x004b3801..0x004b3990.
-    out.creature_order = creature_list(ctx);
+    creature_list_into(ctx, &mut out.creature_distances, &mut out.creature_order);
     // 0x004b39e0..0x004b76be.
     for &id in &out.creature_order {
         let Some(e) = ctx.entities.get(&id) else { continue };
@@ -310,19 +310,30 @@ pub fn airship_draw(ctx: &SceneCtx, a: &Airship) -> Option<ModelDraw> {
 /// 88c is open (`0x0044be20`); then `0x004aba90` sorts it far → near (predicate
 /// `a.dist > b.dist`).
 pub fn creature_list(ctx: &SceneCtx) -> Vec<i64> {
+    let mut distances = Vec::new();
+    let mut order = Vec::new();
+    creature_list_into(ctx, &mut distances, &mut order);
+    order
+}
+
+/// Fill the distance-pair and creature-order buffers without allocating a fresh list per frame.
+pub fn creature_list_into(ctx: &SceneCtx, distances: &mut Vec<(i64, f32)>, order: &mut Vec<i64>) {
+    distances.clear();
+    order.clear();
     // The original ultimately empties the list for these panels. Do the same gate before
     // building per-creature distances and sorting; no pass effects are generated for an empty list.
     if ctx.gc.gui.hides_creatures() {
-        return Vec::new();
+        return;
     }
     let cam = ctx.gc.camera.position;
-    let mut list: Vec<(i64, f32)> = Vec::with_capacity(ctx.entities.len());
+    distances.reserve(ctx.entities.len().saturating_sub(distances.capacity()));
     for (&id, e) in ctx.entities {
         let d = length_sq(float_from_fixed(sub3(render_pos(ctx, id, e), cam)));
-        list.push((id, d));
+        distances.push((id, d));
     }
-    cw_math::sort::msvc_sort(&mut list, |a, b| a.1 > b.1);
-    list.into_iter().map(|(id, _)| id).collect()
+    cw_math::sort::msvc_sort(distances, |a, b| a.1 > b.1);
+    order.reserve(distances.len().saturating_sub(order.capacity()));
+    order.extend(distances.iter().map(|(id, _)| *id));
 }
 
 // ---------------------------------------------------------------------------------------
