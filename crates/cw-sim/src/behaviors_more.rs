@@ -247,21 +247,20 @@ pub fn spawn_location_update(world: &mut World, entities: &mut BTreeMap<i64, Ent
     if this.applied == this.current {
         return false;
     }
-    // 0x00428bf9: the nearest player (hostile type 0) in the creature map; none within 256
-    // blocks (65536 squared) freezes the walk.
+    // 0x00428bf9: continue the schedule only when at least one player (hostile type 0)
+    // is strictly within 256 blocks. The original computed the minimum distance, but only
+    // this boolean is consumed; `any` avoids scanning the rest of the entity map once a
+    // nearby player is found.
     let me = pos_at(&entities[&id].0);
-    let mut min = 65536.0f32;
-    for o in entities.values() {
+    let player_nearby = entities.values().any(|o| {
         if o.0[0x50] != 0 {
-            continue;
+            return false;
         }
         let d = blocks3(sub3(pos_at(&o.0), me));
         let dsq = d[1] * d[1] + d[0] * d[0] + d[2] * d[2];
-        if min > dsq {
-            min = dsq;
-        }
-    }
-    if !(65536.0f32 > min) {
+        65536.0f32 > dsq
+    });
+    if !player_nearby {
         return true;
     }
     // 0x00428d4b
