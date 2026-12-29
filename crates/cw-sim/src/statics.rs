@@ -368,6 +368,11 @@ pub fn despawn(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, stat
 }
 
 pub fn despawn_with_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, ids: &mut Vec<i64>, gone: &mut Vec<i64>) {
+    let players: Vec<[i64; 3]> = entities.values().filter(|e| e.0[0x50] == 0).map(|e| pos_at(&e.0)).collect();
+    despawn_with_players_and_scratch(world, entities, states, &players, ids, gone);
+}
+
+pub fn despawn_with_players_and_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, players: &[[i64; 3]], ids: &mut Vec<i64>, gone: &mut Vec<i64>) {
     ids.clear();
     ids.extend(entities.keys().copied());
     gone.clear();
@@ -400,19 +405,12 @@ pub fn despawn_with_scratch(world: &mut World, entities: &mut BTreeMap<i64, Enti
         if kept {
             continue;
         }
-        // 0x00533f56: the nearest player, starting from -1. Use the tick's cached player
-        // list; the map scan is only a fallback for direct standalone calls.
+        // 0x00533f56: the nearest player at the despawn pass's original position in the
+        // tick (after the statics pass), not the earlier world.players spawn snapshot.
         let mut min = -1.0f32;
-        if world.players.is_empty() {
-            for p in entities.values().filter(|e| e.0[0x50] == 0) {
-                let d = dist_sq(pos, pos_at(&p.0));
-                if 0.0f32 > min || min > d { min = d; }
-            }
-        } else {
-            for p in &world.players {
-                let d = dist_sq(pos, p.pos);
-                if 0.0f32 > min || min > d { min = d; }
-            }
+        for player_pos in players {
+            let d = dist_sq(pos, *player_pos);
+            if 0.0f32 > min || min > d { min = d; }
         }
         let r = states.get(&id).map_or(200.0, |s| s.extra.spawn_radius) + 20.0f32;
         if min > r * r {
