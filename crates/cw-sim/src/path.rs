@@ -141,14 +141,18 @@ fn static_half(s: &Static) -> (i64, i64) {
 /// (`getStaticCell` 0x0041c9e0 over the zone's spatial index at `zone+0xac`; the index is not
 /// modelled, so a cell is the zone's statics whose position falls in it). Each comes with its
 /// key `(zone x, zone y, index)`, the identity `CreatureState::ignored_statics` uses.
-fn cell_statics(world: &World, cx: i32, cy: i32) -> Vec<((i32, i32, usize), &Static)> {
+fn cell_statics(world: &World, cx: i32, cy: i32) -> impl Iterator<Item = ((i32, i32, usize), &Static)> + '_ {
     let (bx, by) = (cx.wrapping_mul(8), cy.wrapping_mul(8));
-    if !(0..0x1000000).contains(&bx) || !(0..0x1000000).contains(&by) {
-        return Vec::new();
-    }
+    let in_bounds = (0..0x1000000).contains(&bx) && (0..0x1000000).contains(&by);
     let (zx, zy) = (bx / 256, by / 256);
-    let Some(zone) = world.zone(zx, zy) else { return Vec::new() };
-    zone.statics.iter().enumerate().filter(|(_, s)| (s.x >> 16) as i32 / 8 == cx && (s.y >> 16) as i32 / 8 == cy).map(|(i, s)| ((zx, zy, i), s)).collect()
+    // Keep the zone's statics borrowed. A path expansion probes multiple cells, and the old
+    // `collect()` allocated a new Vec for every cell even though callers only iterate once.
+    world.zone(zx, zy).filter(move |_| in_bounds).into_iter().flat_map(move |zone| {
+        zone.statics.iter().enumerate().filter_map(move |(i, s)| {
+            (((s.x >> 16) as i32 / 8 == cx) && ((s.y >> 16) as i32 / 8 == cy))
+                .then_some(((zx, zy, i), s))
+        })
+    })
 }
 
 /// The heuristic 0x004dd090 of a block difference.
