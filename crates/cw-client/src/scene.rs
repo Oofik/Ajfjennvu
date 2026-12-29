@@ -778,9 +778,9 @@ fn light(position: [i64; 3], radius: f32, color: [f32; 3], camera: [i64; 3]) -> 
 pub fn gather_lights(ctx: &SceneCtx, emitter_lights: Vec<SceneLight>, timer: &mut i32) -> (Vec<SceneLight>, Vec<PointLightSource>) {
     let mut all = emitter_lights;
     let mut dynamic = Vec::new();
-    let mut timer = *timer;
-    gather_lights_into(ctx, &mut all, &mut dynamic, &mut timer);
-    *timer = timer;
+    let mut timer_value = *timer;
+    gather_lights_into(ctx, &mut all, &mut dynamic, &mut timer_value);
+    *timer = timer_value;
     (all, dynamic)
 }
 
@@ -804,7 +804,7 @@ pub fn gather_lights_into(ctx: &SceneCtx, all: &mut Vec<SceneLight>, sources: &m
         if 0.0 > k {
             k = 0.0;
         }
-        dynamic.push(light(f.position, f.radius, [f.color[0] * k, f.color[1] * k, f.color[2] * k], cam));
+        all.push(light(f.position, f.radius, [f.color[0] * k, f.color[1] * k, f.color[2] * k], cam));
     }
     // 0x004af5c5..0x004b06f3: the creatures, in map order.
     for (&id, e) in ctx.entities {
