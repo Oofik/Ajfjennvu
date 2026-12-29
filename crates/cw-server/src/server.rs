@@ -382,7 +382,7 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
     }
     ctx.active_zones.sort_unstable();
     ctx.active_zones.dedup();
-    apply_removals(world, entities);
+    apply_removals_with_scratch(world, entities, ctx.entity_ids);
     // The clients' hits (`applyHit`, 0x00532b40) and passives (0x00532be0), then the statics
     // pass (0x00533129), the spawns (0x00535702), then per creature in id order its
     // interactions (0x005362e2), buffs and the HP clamp, and the tail.
@@ -478,16 +478,23 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
 /// The creatures the world deleted: spawns `spawnCellNpc` dropped, and the bosses (appearance
 /// flag 0x2000, home zone in the cell) of cells whose mission restarted.
 pub fn apply_removals(world: &mut World, entities: &mut BTreeMap<i64, EntityData>) {
+    let mut ids = Vec::new();
+    apply_removals_with_scratch(world, entities, &mut ids);
+}
+
+/// Apply world removals using the tick's retained ascending-ID scratch vector.
+pub fn apply_removals_with_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, ids: &mut Vec<i64>) {
     for id in world.removed_creatures.drain(..) {
         entities.remove(&id);
     }
-    for (cx, cy) in std::mem::take(&mut world.boss_removals) {
-        let ids: Vec<i64> = entities
+    // Drain in place: taking the Vec would free its allocation at the end of every tick.
+    for (cx, cy) in world.boss_removals.drain(..) {
+        ids.clear();
+        ids.extend(entities
             .iter()
             .filter(|(_, e)| u16_at(&e.0, 0x6e) & 0x2000 != 0 && div8(i32_at(&e.0, 0x1a0)) == cx && div8(i32_at(&e.0, 0x1a4)) == cy)
-            .map(|(id, _)| *id)
-            .collect();
-        for id in ids {
+            .map(|(id, _)| *id));
+        for id in ids.iter().copied() {
             entities.remove(&id);
             world.creature_ids.remove(&id);
         }
