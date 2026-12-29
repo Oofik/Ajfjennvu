@@ -113,7 +113,7 @@ pub fn gather(entities: &BTreeMap<i64, EntityData>, states: &BTreeMap<i64, Creat
 pub fn refill_owner_stamina(entities: &BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, id: i64, dt_s: f32) {
     let Some(e) = entities.get(&id) else { return };
     let owner = i64_at(&e.0, 0x188);
-    if !entities.contains_key(&owner) {
+    if owner == 0 || !entities.contains_key(&owner) {
         return;
     }
     let o = states.entry(owner).or_default();
@@ -241,6 +241,21 @@ mod tests {
         let (mount, owner) = gather(&entities, &states, 5);
         assert!(mount.is_none());
         assert!(owner.is_none());
+    }
+
+    #[test]
+    fn pet_with_null_owner_does_not_refill_entity_zero_stamina() {
+        let mut entities = BTreeMap::new();
+        entities.insert(0, EntityData::ZERO);
+        let mut pet = EntityData::ZERO;
+        pet.0[0x50] = 5;
+        entities.insert(-1, pet);
+
+        let mut states = BTreeMap::new();
+        states.entry(0).or_default().riding.ride_stamina = 0.25;
+        refill_owner_stamina(&entities, &mut states, -1, 1.0);
+
+        assert_eq!(states[&0].riding.ride_stamina, 0.25);
     }
 
     fn wf32_(e: &mut EntityData, o: usize, v: f32) {
