@@ -1412,10 +1412,6 @@ struct Builder {
 }
 
 impl Builder {
-    fn new(uniforms: CubeUniforms) -> Builder {
-        Self::with_output(uniforms, FrameCommands::default())
-    }
-
     /// Rebuild a frame while retaining the previous frame's pass and draw allocations.
     fn with_output(uniforms: CubeUniforms, mut out: FrameCommands) -> Builder {
         out.uniforms.clear();
