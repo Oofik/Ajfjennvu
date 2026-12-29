@@ -103,7 +103,8 @@ fn the_corpse_is_removed_after_one_second() {
     let mut out = ServerUpdate::default();
     let mut dirty = BTreeSet::new();
     apply_hit(&mut world, &mut entities, &mut states, &lethal_hit(1, victim), &mut out, &mut dirty, false);
-    let active: BTreeSet<(i32, i32)> = [(ZX, ZY)].into_iter().collect();
+    // The creature pass takes the current active-zone snapshot as a slice.
+    let active = vec![(ZX, ZY)];
     for tick in 1..=10 {
         cw_sim::statics::creature_pass(&mut world, &mut entities, &mut states, &active, 100, &mut out, &mut dirty, false);
         // `modeTime += dt` then `modeTime >= 1000`: gone on the tenth 100 ms tick.
