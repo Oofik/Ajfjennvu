@@ -1536,10 +1536,10 @@ impl Controller {
         }
         self.game.current_world = ui::WorldEntry { name: name.to_string(), seed, explored: 0 };
 
-        // This action can run at the end of ui_frame, after its normal screen rules. Mark the
-        // request pending and update the overlay now, rather than rendering one stale gameplay
-        // frame before the next update notices that the zone thread still has to switch worlds.
-        self.game.world_pending = true;
+        // This action can run at the end of ui_frame, after its normal screen rules. Refresh
+        // the request state and overlay now, rather than rendering one stale gameplay frame
+        // before the next update notices that the zone thread still has to switch worlds.
+        self.game.world_pending = !self.shared.lock_world_cs().matches();
         let m = self.ui.m.clone();
         let wait = ui::flow::should_show_wait(&self.ui, &self.game);
         self.ui.set_visible(m.wait, wait);
