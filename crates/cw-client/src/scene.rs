@@ -963,8 +963,23 @@ pub fn terrain_props(
     rng: &mut MsvcRand,
     far: &mut Vec<FarEntry>,
 ) -> Vec<Vec<ModelDraw>> {
+    let mut out = Vec::new();
+    terrain_props_into(ctx, visible, particles, rng, far, &mut out);
+    out
+}
+
+/// Fill per-chunk near-prop output while retaining the outer and inner vector allocations.
+pub fn terrain_props_into(
+    ctx: &SceneCtx,
+    visible: &[usize],
+    particles: &mut ParticleSystem,
+    rng: &mut MsvcRand,
+    far: &mut Vec<FarEntry>,
+    out: &mut Vec<Vec<ModelDraw>>,
+) {
     let gc = ctx.gc;
-    let mut out = vec![Vec::new(); gc.chunks.len()];
+    out.resize_with(gc.chunks.len(), Vec::new);
+    for draws in out.iter_mut() { draws.clear(); }
     let cam = gc.camera.position;
     let range = ctx.prop_far + 32.0;
     for &idx in visible {
@@ -1007,7 +1022,6 @@ pub fn terrain_props(
             }
         }
     }
-    out
 }
 
 /// `0x004bd160(prop, dist2, far, near, index, …, material)`: one prop.
@@ -1107,8 +1121,15 @@ fn sway(m: &mut D3dMatrix, a: f32, b: f32) {
 /// `a.dist2 > b.dist2`), drawn after the water with the fade: props between `prop_near` and
 /// `prop_far`, statics between `static_near` and `static_far`.
 pub fn far_draws(ctx: &SceneCtx, far: &mut [FarEntry]) -> Vec<ModelDraw> {
-    cw_math::sort::msvc_sort(far, |a, b| a.dist2 > b.dist2);
     let mut out = Vec::new();
+    far_draws_into(ctx, far, &mut out);
+    out
+}
+
+/// Fill far-object draws into reusable frame storage.
+pub fn far_draws_into(ctx: &SceneCtx, far: &mut [FarEntry], out: &mut Vec<ModelDraw>) {
+    cw_math::sort::msvc_sort(far, |a, b| a.dist2 > b.dist2);
+    out.clear();
     for f in far.iter() {
         match &f.object {
             FarObject::Prop { prop, index } => {
@@ -1127,7 +1148,6 @@ pub fn far_draws(ctx: &SceneCtx, far: &mut [FarEntry]) -> Vec<ModelDraw> {
             }
         }
     }
-    out
 }
 
 /// The visible chunks of this frame near → far (`0x004ac665..0x004ac73c` with the previous
