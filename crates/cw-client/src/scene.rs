@@ -421,6 +421,8 @@ pub struct ScenePieces {
     pub objects: Vec<ModelDraw>,
     /// Creature ids in draw order (far → near), empty while a big panel is open.
     pub creature_order: Vec<i64>,
+    /// Reused `(entity id, squared camera distance)` pairs for far-to-near sorting.
+    pub creature_distances: Vec<(i64, f32)>,
     /// Per creature whose body the pass draws, the body material (`esp+0x7f4`, the ground
     /// light × the world material, 0x004b4e70..0x004b5b44): the colour argument of the pose
     /// draw `0x004128f0` (0x004b5cf3, 0x004b5db2). See [`creatures::body_material`].
@@ -465,6 +467,7 @@ impl ScenePieces {
         for props in &mut self.chunk_props { props.clear(); }
         self.objects.clear();
         self.creature_order.clear();
+        self.creature_distances.clear();
         self.body_materials.clear();
         self.pass_effects.clear();
         self.creature_extras.clear();
