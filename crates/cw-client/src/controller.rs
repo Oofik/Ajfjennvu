@@ -356,7 +356,7 @@ pub struct Controller {
     /// Per-frame chunk inputs; keep their allocation and Arc handles between presents.
     chunk_inputs: Vec<ChunkInput>,
     /// Converted light-source records and map-mesh events, reused between presents.
-    render_lights: Vec<passes::PointLightSource>,
+    render_lights: Vec<passes::GatheredLight>,
     render_stars: Vec<[f32; 4]>,
     map_meshes: Vec<(ModelRef, Option<cw_render::mesh::ModelMesh>)>,
     /// Viewport used for the last mobile quick-slot layout.
@@ -2608,7 +2608,17 @@ impl Controller {
         };
         let mut render_lights = std::mem::take(&mut self.render_lights);
         render_lights.clear();
-        render_lights.extend(pieces.lights.iter().map(|l| l.source()));
+        render_lights.extend(pieces.lights.iter().map(|l| {
+            let world = l.position;
+            passes::GatheredLight {
+                world,
+                light: cw_render::frame::PointLight {
+                    position: passes::render_position(&self.scene.camera, world),
+                    radius: l.radius,
+                    color: l.color,
+                },
+            }
+        }));
         let mut render_stars = std::mem::take(&mut self.render_stars);
         render_stars.clear();
         render_stars.extend(self.stars.iter().copied());
