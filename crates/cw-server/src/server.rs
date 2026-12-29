@@ -22,7 +22,7 @@ use cw_sim::combat::{CreatureState, apply_hit, apply_passives};
 use cw_sim::physics::move_creature;
 use cw_sim::update::update_creature_with_scratch;
 use cw_sim::creature::entity_from_spawn;
-use cw_sim::interact::{K, dist_sq, ground_item_record, handle_interacts, handle_interacts_iter, static_record, statics_pass, tail};
+use cw_sim::interact::{K, dist_sq, ground_item_record, handle_interacts, handle_interacts_iter, static_record, tail};
 
 /// Entity ids handed to players (`acceptLoop`: the first free of 1..10).
 pub const MAX_PLAYERS: i64 = 10;
@@ -259,6 +259,8 @@ pub struct TickScratch {
     pub entity_ids: Vec<i64>,
     /// Sorted, deduplicated player-neighbour zones reused across ticks.
     pub active_zones: Vec<(i32, i32)>,
+    /// Cached player positions for static proximity checks during this tick.
+    pub player_positions: Vec<[i64; 3]>,
     /// IDs deleted by the static/creature pass, reusing its deletion scratch.
     pub gone_ids: Vec<i64>,
     /// AI-generated interactions appended after a player's network packets.
@@ -273,6 +275,7 @@ pub struct TickCtx<'a> {
     pub entity_ids: &'a mut Vec<i64>,
     pub live_buffs: &'a mut Vec<cw_sim::combat::Buff>,
     pub active_zones: &'a mut Vec<(i32, i32)>,
+    pub player_positions: &'a mut Vec<[i64; 3]>,
     pub gone_ids: &'a mut Vec<i64>,
     pub interactions: &'a mut Vec<Interact>,
     /// `--verbose`: log spawns and the combat details.
@@ -301,8 +304,8 @@ pub fn world_tick(server: &Server, world: &mut World, entities: &mut BTreeMap<i6
     let mut rng = server.tick_rng.lock().unwrap();
     std::mem::swap(&mut world.rng, &mut rng);
     let mut scratch = server.tick_scratch.lock().unwrap();
-    let TickScratch { entity_ids, live_buffs, active_zones, gone_ids, interactions: interaction_scratch } = &mut *scratch;
-    let mut ctx = TickCtx { clock: &mut clock, projectiles: &mut projectiles, entity_ids, live_buffs, active_zones, gone_ids, interactions: interaction_scratch, verbose: server.verbose, log_regions: true, deferred_saves: None };
+    let TickScratch { entity_ids, live_buffs, active_zones, player_positions, gone_ids, interactions: interaction_scratch } = &mut *scratch;
+    let mut ctx = TickCtx { clock: &mut clock, projectiles: &mut projectiles, entity_ids, live_buffs, active_zones, player_positions, gone_ids, interactions: interaction_scratch, verbose: server.verbose, log_regions: true, deferred_saves: None };
     world_tick_with(&mut ctx, world, entities, states, dt, interacts, hits, passives, missions, out, &mut |_, _, _, _| {});
     std::mem::swap(&mut world.rng, &mut rng);
 }
@@ -340,6 +343,8 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
         pos: [i64_at(&e.0, 0), i64_at(&e.0, 8), i64_at(&e.0, 16)],
     }));
     let player_count = world.players.len();
+    ctx.player_positions.clear();
+    ctx.player_positions.extend(world.players.iter().map(|p| p.pos));
     // The original keeps the zones around players in a `std::set<Zone*>`, ordered by address;
     // coordinate order stands in for it.
     ctx.active_zones.clear();
@@ -382,7 +387,7 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
         apply_hit(world, entities, states, h, out, &mut dirty, ctx.verbose);
     }
     apply_passives(entities, states, &passives);
-    statics_pass(world, entities, states, ctx.active_zones, dt, play_ms, out, &mut dirty, ctx.verbose);
+    cw_sim::interact::statics_pass_with_scratch(world, entities, states, ctx.active_zones, ctx.player_positions, dt, play_ms, out, &mut dirty, ctx.verbose, ctx.entity_ids);
     // 0x00533b5c..0x00535702: spawn schedules and countdowns, the despawn, the players' pets,
     // orphaned pets and the dead creatures (`cw_sim::statics`).
     cw_sim::statics::creature_pass_with_scratch(world, entities, states, ctx.active_zones, dt, out, &mut dirty, ctx.verbose, ctx.entity_ids, ctx.gone_ids);
