@@ -229,15 +229,19 @@ pub(crate) fn block_fix(world: &World, p: [i64; 3]) -> [u8; 4] {
     world.block(c[0], c[1], c[2])
 }
 
-/// The statics of the 8x8-block cell `(cx, cy)` in the order the zone holds them
-/// (`getStaticCell` 0x0041c9e0 over the zone's spatial index at `zone+0xac`).
-pub(crate) fn cell_statics(world: &World, cx: i32, cy: i32) -> Vec<(usize, Static)> {
-    let (bx, by) = (cx * 8, cy * 8);
-    if !(0..0x1000000).contains(&bx) || !(0..0x1000000).contains(&by) {
-        return Vec::new();
-    }
-    let Some(zone) = world.zone(bx / 256, by / 256) else { return Vec::new() };
-    zone.statics.iter().enumerate().filter(|(_, s)| (s.x >> 16) as i32 / 8 == cx && (s.y >> 16) as i32 / 8 == cy).map(|(i, s)| (i, s.clone())).collect()
+/// The statics of the 8x8-block cell `(cx, cy)` in zone order, borrowed from the world.
+/// Physics and AI query these cells many times per tick; returning references avoids cloning
+/// every static and allocating a temporary vector for each collision/interaction probe.
+pub(crate) fn cell_statics(world: &World, cx: i32, cy: i32) -> impl Iterator<Item = (usize, &Static)> + '_ {
+    let (bx, by) = (cx.wrapping_mul(8), cy.wrapping_mul(8));
+    let in_bounds = (0..0x1000000).contains(&bx) && (0..0x1000000).contains(&by);
+    let zone = if in_bounds { world.zone(bx / 256, by / 256) } else { None };
+    zone.into_iter().flat_map(move |zone| {
+        zone.statics.iter().enumerate().filter_map(move |(i, s)| {
+            ((s.x >> 16) as i32 / 8 == cx && (s.y >> 16) as i32 / 8 == cy)
+                .then_some((i, s))
+        })
+    })
 }
 
 // ---------------------------------------------------------------------------------------------
