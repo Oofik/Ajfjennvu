@@ -152,9 +152,16 @@ pub fn hud_models(ctx: &SceneCtx) -> Vec<HudModel> {
 /// `0x004bb080..0x004bbb1a`: the HUD models in draw order.
 pub fn hud_models_with(ctx: &SceneCtx, x: &HudExtra) -> Vec<HudModel> {
     let mut out = Vec::new();
+    hud_models_with_into(ctx, x, &mut out);
+    out
+}
+
+/// Fill HUD models into reusable scene storage.
+pub fn hud_models_with_into(ctx: &SceneCtx, x: &HudExtra, out: &mut Vec<HudModel>) {
+    out.clear();
     // 0x004bb080..0x004bb0a7: GUI root and engine root visible.
     if !ctx.gc.gui.hud || !x.engine_root_visible {
-        return out;
+        return;
     }
     let m = ctx.models;
     let t = x.engine_time_ms;
@@ -256,7 +263,6 @@ pub fn hud_models_with(ctx: &SceneCtx, x: &HudExtra) -> Vec<HudModel> {
     }
     // 0x004bba82..0x004bbab7: setMaterialColor(white), then the spin of `GC+0x800a1c`
     // ([`item_preview_spin`], a controller-state write the caller performs).
-    out
 }
 
 /// The compass (`0x004bb615..0x004bb6cf`, `0x004ae009..0x004ae21b`): model `0x9ff`, white,
