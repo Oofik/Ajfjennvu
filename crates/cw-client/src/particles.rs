@@ -213,21 +213,18 @@ impl ParticleSystem {
             self.particles.truncate(MAX_PARTICLES);
         }
         let s = (dt_ms as f32) * 0.001;
-        let mut i = 0;
-        while i < self.particles.len() {
-            let p = &mut self.particles[i];
+        // Stable in-place compaction preserves particle order without shifting the tail for
+        // every expired particle. The old remove(i) loop could become quadratic when a burst
+        // of short-lived particles expired together.
+        self.particles.retain_mut(|p| {
             // 0x00495fa2: `age += dt; js skip`.
             p.age = p.age.wrapping_add(dt_ms);
             if p.age >= 0 && !p.frozen && p.kind != 3 {
                 step_particle(p, dt_ms, s, blocks);
             }
-            // 0x004962c5: removed when `age > lifetime` (collected, then erased in order).
-            if p.age > p.lifetime {
-                self.particles.remove(i);
-            } else {
-                i += 1;
-            }
-        }
+            // 0x004962c5: the particle survives through its lifetime and expires only after it.
+            p.age <= p.lifetime
+        });
     }
 
     /// `0x00470d80(model, matrix, colour, kind)`: break a model into particles. Every voxel
