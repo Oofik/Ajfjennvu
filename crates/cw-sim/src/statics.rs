@@ -610,9 +610,13 @@ pub fn orphan_pets_with_scratch(world: &World, entities: &mut BTreeMap<i64, Enti
 /// 8)` blocks horizontally (fixed point) and `scale.z * 0.5 + bomb.scale.z + 8` vertically,
 /// takes `baseDamage * 25` (doubled on `rand() % 4 == 0`, a critical) with knockback
 /// `normalize(xy) * 10` and z 2.5, magic, strong, through `creatureAttack` 0x004cfd50.
-fn explode(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, id: i64, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool) {
-    let c = entities[&id].clone();
-    let cpos = pos_at(&c.0);
+fn explode(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, id: i64, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool, ids: &mut Vec<i64>) {
+    // Only the position, base damage and vertical size are needed after terrain processing.
+    // Retain these scalars instead of cloning the full entity byte block.
+    let Some(creature) = entities.get(&id) else { return };
+    let cpos = pos_at(&creature.0);
+    let base_dmg = base_damage(creature);
+    let creature_height = f32_at(&creature.0, 0x78);
     // 0x005349a5: the burst. The colour is a vec3 copied as 16 bytes (0x0041cb60): its fourth
     // float is stack garbage in the original; 1.0 here.
     out.particles.push(particle(cpos, [0.0, 0.0, 20.0], [1.0, 0.2, 0.5, 1.0], 0.25, 20, 1));
@@ -659,8 +663,9 @@ fn explode(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: 
     }
     // 0x00534ed5: the creatures around.
     let mount = states.get(&id).map_or(0, |s| s.modes.mount);
-    let ids: Vec<i64> = entities.keys().copied().collect();
-    for oid in ids {
+    ids.clear();
+    ids.extend(entities.keys().copied());
+    for oid in ids.iter().copied() {
         if oid == id {
             continue;
         }
@@ -694,7 +699,7 @@ fn explode(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: 
         }
         // 0x00535064: |c.z - o.z| in blocks (0x00401490, 0x00401420, fabs 0x00401ca0).
         let dz = blocks(cpos[2].wrapping_sub(opos[2])).abs();
-        let cz = f32_at(&c.0, 0x78);
+        let cz = creature_height;
         if !((oscale[2] * 0.5f32 + cz) + 8.0f32 > dz) {
             continue;
         }
@@ -708,7 +713,7 @@ fn explode(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: 
         // 0x0053514d: signed `rand() % 4 == 0`.
         let crit = world.rng.rand() % 4 == 0;
         dir = [dir[0] * 10.0f32, dir[1] * 10.0f32, dir[2] * 10.0f32];
-        let mut dmg = base_damage(c) * 25.0f32;
+        let mut dmg = base_dmg * 25.0f32;
         if crit {
             dmg *= 2.0f32;
         }
@@ -722,16 +727,14 @@ fn explode(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: 
 /// the range, one zone at a time.
 fn compute_lighting(world: &mut World, x0: i32, y0: i32, x1: i32, y1: i32, margin: i32) {
     let (ax0, ay0, ax1, ay1) = (x0 - margin, y0 - margin, x1 + margin, y1 + margin);
-    let mut zones = Vec::new();
+    // Coordinates are independent of zone contents; iterate the small range directly instead
+    // of materialising a temporary Vec for this rectangle.
     for zx in ax0.div_euclid(256)..=(ax1 - 1).div_euclid(256) {
         for zy in ay0.div_euclid(256)..=(ay1 - 1).div_euclid(256) {
-            zones.push((zx, zy));
-        }
-    }
-    for (zx, zy) in zones {
-        if let Some(mut z) = world.remove_zone(zx, zy) {
-            world.post_process_blocks(&mut z, x0, y0, x1, y1, margin);
-            world.insert_zone(z);
+            if let Some(mut z) = world.remove_zone(zx, zy) {
+                world.post_process_blocks(&mut z, x0, y0, x1, y1, margin);
+                world.insert_zone(z);
+            }
         }
     }
 }
