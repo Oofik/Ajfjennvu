@@ -33,6 +33,14 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
 
+      # Reuse the same test-signing identity across builds so Android can install
+      # later APKs as updates instead of rejecting them as a different signer.
+      - name: Restore persistent Android test signing key
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/cw-release.keystore
+          key: cubeworldalpha-android-test-signing-v1
+
       - name: Install Rust target
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -44,17 +52,22 @@ jobs:
       - name: Install cargo-apk2
         run: cargo install cargo-apk2 --locked --version 1.7.0
 
-      - name: Create temporary signing key for this release-profile test APK
+      - name: Create or reuse stable test signing key
         run: |
-          keytool -genkeypair -v -noprompt \
-            -keystore "$RUNNER_TEMP/cw-release.keystore" \
-            -storepass android \
-            -keypass android \
-            -alias androiddebugkey \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
+          if ! keytool -list -keystore "$RUNNER_TEMP/cw-release.keystore" -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+            rm -f "$RUNNER_TEMP/cw-release.keystore"
+            keytool -genkeypair -v -noprompt \
+              -keystore "$RUNNER_TEMP/cw-release.keystore" \
+              -storepass android \
+              -keypass android \
+              -alias androiddebugkey \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          else
+            echo "Reusing the cached Android test signing key."
+          fi
           echo "CARGO_APK_RELEASE_KEYSTORE=$RUNNER_TEMP/cw-release.keystore" >> "$GITHUB_ENV"
           echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=android" >> "$GITHUB_ENV"
 
