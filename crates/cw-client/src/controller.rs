@@ -1535,6 +1535,17 @@ impl Controller {
             cs.requested_name = name.to_string();
         }
         self.game.current_world = ui::WorldEntry { name: name.to_string(), seed, explored: 0 };
+
+        // This action can run at the end of ui_frame, after its normal screen rules. Mark the
+        // request pending and update the overlay now, rather than rendering one stale gameplay
+        // frame before the next update notices that the zone thread still has to switch worlds.
+        self.game.world_pending = true;
+        let m = self.ui.m.clone();
+        let wait = ui::flow::should_show_wait(&self.ui, &self.game);
+        self.ui.set_visible(m.wait, wait);
+        if wait {
+            self.ui.set_visible(m.gui_root, false);
+        }
     }
 
     /// The join (0x00470402..0x00470408): the recreated player becomes the world's local
