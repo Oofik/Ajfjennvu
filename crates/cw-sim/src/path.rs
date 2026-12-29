@@ -370,8 +370,19 @@ pub fn search_step(world: &World, e: &EntityData, st: &mut CreatureState, path: 
     if path.open_heap.is_empty() {
         rebuild_open_heap(path);
     }
+    let mut rebuilt_empty_heap = false;
     let k = loop {
-        let Some(Reverse((f, key))) = path.open_heap.peek().copied() else { return false };
+        let Some(Reverse((f, key))) = path.open_heap.peek().copied() else {
+            // Compatibility callers and legacy save states may update the BTreeSet without
+            // touching the heap. Recover once from the authoritative open/node maps instead
+            // of incorrectly reporting that the search is exhausted.
+            if !rebuilt_empty_heap && !path.open.is_empty() {
+                rebuild_open_heap(path);
+                rebuilt_empty_heap = true;
+                continue;
+            }
+            return false;
+        };
         let valid = path.open.contains(&key) && path.nodes.get(&key).is_some_and(|node| node.f == f);
         if valid {
             path.open_heap.pop();
