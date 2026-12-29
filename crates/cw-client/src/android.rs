@@ -99,10 +99,17 @@ pub(crate) fn show_startup_error(android_app: &AndroidApp, message: String) {
 pub fn run(android_app: AndroidApp) -> Result<(), String> {
     // Use app-specific storage; the Android system file picker imports the user's own archive
     // here, so no ADB, root access, or Android/data file-manager access is needed.
-    let data_dir = android_app
-        .external_data_path()
-        .or_else(|| android_app.internal_data_path())
+    let external_data_dir = android_app.external_data_path();
+    let internal_data_dir = android_app.internal_data_path();
+    let data_dir = external_data_dir.clone()
+        .or_else(|| internal_data_dir.clone())
         .ok_or_else(|| "Android did not provide an app data directory".to_string())?;
+    eprintln!(
+        "cw-client Android storage: external={:?}, internal={:?}, selected={}",
+        external_data_dir,
+        internal_data_dir,
+        data_dir.display()
+    );
 
     std::fs::create_dir_all(&data_dir)
         .map_err(|e| format!("cannot create app data directory {}: {e}", data_dir.display()))?;
@@ -113,6 +120,12 @@ pub fn run(android_app: AndroidApp) -> Result<(), String> {
 
     std::env::set_current_dir(&data_dir)
         .map_err(|e| format!("cannot enter app data directory {}: {e}", data_dir.display()))?;
+    eprintln!(
+        "cw-client Android startup: cwd={:?}, game_dir={}, game_data_present={}",
+        std::env::current_dir().ok(),
+        game_dir.display(),
+        game_data_installed(Path::new("game"))
+    );
 
     let mut builder = EventLoop::builder();
     builder.with_android_app(android_app);
