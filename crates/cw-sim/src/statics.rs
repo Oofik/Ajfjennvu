@@ -747,10 +747,11 @@ fn compute_lighting(world: &mut World, x0: i32, y0: i32, x1: i32, y1: i32, margi
 pub fn dead_creatures(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, dt: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool) {
     let mut ids = Vec::new();
     let mut gone = Vec::new();
-    dead_creatures_with_scratch(world, entities, states, dt, out, dirty, verbose, &mut ids, &mut gone);
+    let mut target_ids = Vec::new();
+    dead_creatures_with_scratch(world, entities, states, dt, out, dirty, verbose, &mut ids, &mut gone, &mut target_ids);
 }
 
-pub fn dead_creatures_with_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, dt: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool, ids: &mut Vec<i64>, gone: &mut Vec<i64>) {
+pub fn dead_creatures_with_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, dt: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool, ids: &mut Vec<i64>, gone: &mut Vec<i64>, target_ids: &mut Vec<i64>) {
     ids.clear();
     ids.extend(entities.keys().copied());
     gone.clear();
@@ -764,7 +765,7 @@ pub fn dead_creatures_with_scratch(world: &mut World, entities: &mut BTreeMap<i6
             continue;
         }
         if i32_at(&o.0, 0x5c) == 0 && i32_at(&o.0, 0x54) == 0x90 {
-            explode(world, entities, states, id, out, dirty, verbose);
+            explode(world, entities, states, id, out, dirty, verbose, target_ids);
         }
         // 0x00535272
         let Some(o) = entities.get_mut(&id) else { continue };
@@ -812,10 +813,11 @@ pub fn dead_creatures_with_scratch(world: &mut World, entities: &mut BTreeMap<i6
 pub fn creature_pass(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, active: &[(i32, i32)], dt: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool) {
     let mut ids = Vec::new();
     let mut gone = Vec::new();
-    creature_pass_with_scratch(world, entities, states, active, dt, out, dirty, verbose, &mut ids, &mut gone);
+    let mut target_ids = Vec::new();
+    creature_pass_with_scratch(world, entities, states, active, dt, out, dirty, verbose, &mut ids, &mut gone, &mut target_ids);
 }
 
-pub fn creature_pass_with_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, active: &[(i32, i32)], dt: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool, ids: &mut Vec<i64>, gone: &mut Vec<i64>) {
+pub fn creature_pass_with_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, active: &[(i32, i32)], dt: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool, ids: &mut Vec<i64>, gone: &mut Vec<i64>, target_ids: &mut Vec<i64>) {
     if world.is_client {
         client_pet_owners(entities, states);
         if world.fix_pet_leveling {
@@ -827,7 +829,7 @@ pub fn creature_pass_with_scratch(world: &mut World, entities: &mut BTreeMap<i64
     despawn_with_scratch(world, entities, states, ids, gone);
     player_pets_with_scratch(world, entities, states, ids);
     orphan_pets_with_scratch(world, entities, states, ids);
-    dead_creatures_with_scratch(world, entities, states, dt, out, dirty, verbose, ids, gone);
+    dead_creatures_with_scratch(world, entities, states, dt, out, dirty, verbose, ids, gone, target_ids);
     // 0x005354d9..0x00535702: airships (`world+0xc`) with no player within 512 blocks are
     // deleted: not ported (no airships).
 }
