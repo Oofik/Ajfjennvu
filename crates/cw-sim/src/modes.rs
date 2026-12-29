@@ -2433,7 +2433,7 @@ pub fn active_buff_effect(world: &mut World, entities: &mut BTreeMap<i64, Entity
                 return;
             }
             let src_id = i64_at(b, 0x10);
-            let src = if entities.contains_key(&src_id) { Some(src_id) } else { None };
+            let src = if src_id != 0 && entities.contains_key(&src_id) { Some(src_id) } else { None };
             // 0x0053e19a: creatureAttack(c, src, value, 0, 0, 0.0, &c[+0x1320], &(0,0,0),
             // out, &dirty, 1, 0, 0, 0); the result is ignored.
             let _ = crate::combat_ai::creature_attack(world, entities, states, id, src, f32_at(b, 4), false, false, 0.0, 0, [0.0; 3], out, dirty, false, true, 0, 0, false);
