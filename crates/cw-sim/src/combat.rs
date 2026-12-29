@@ -504,7 +504,7 @@ pub fn apply_hit(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, st
     }
     // Capture only the threat increment before mutating the target. This preserves the
     // original self-hit semantics (attacker == target) without cloning the full EntityData.
-    let threat_inc = if damage >= 0.0 {
+    let threat_inc = if damage >= 0.0 && aid != 0 {
         entities.get(&aid).map(|att| {
             if is_ranged(att) {
                 damage
@@ -838,5 +838,39 @@ pub(crate) fn grant_xp(entities: &mut BTreeMap<i64, EntityData>, states: &mut BT
             let item = k.0[o..o + 0x118].to_vec();
             states.entry(killer).or_default().extra.pet_item.copy_from_slice(&item);
         }
+    }
+}
+
+
+#[cfg(test)]
+mod attacker_sentinel_tests {
+    use super::*;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    #[test]
+    fn unattributed_hit_does_not_resolve_entity_zero_as_the_attacker() {
+        let mut world = World::new(1);
+        let mut attacker_zero = EntityData::constructed();
+        attacker_zero.0[0x50] = 1;
+        attacker_zero.0[0x15c..0x160].copy_from_slice(&100.0f32.to_le_bytes());
+        let mut target = EntityData::constructed();
+        target.0[0x50] = 1;
+        target.0[0x15c..0x160].copy_from_slice(&100.0f32.to_le_bytes());
+
+        let mut entities = BTreeMap::from([(0, attacker_zero), (7, target)]);
+        let mut states = BTreeMap::new();
+        let mut hit = [0u8; 0x48];
+        hit[0..8].copy_from_slice(&0i64.to_le_bytes());
+        hit[8..16].copy_from_slice(&7i64.to_le_bytes());
+        hit[0x10..0x14].copy_from_slice(&1.0f32.to_le_bytes());
+        hit[0x45] = 3; // return after the threat update
+        let hit = Hit(hit);
+        let mut out = ServerUpdate::default();
+        let mut dirty = BTreeSet::new();
+
+        apply_hit(&mut world, &mut entities, &mut states, &hit, &mut out, &mut dirty, false);
+
+        assert!(!states.get(&7).is_some_and(|s| s.threat.contains_key(&0)));
+        assert_eq!(states.get(&0).map_or(0, |s| s.last_target), 0);
     }
 }
