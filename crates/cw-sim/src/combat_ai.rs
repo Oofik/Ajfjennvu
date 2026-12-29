@@ -1492,7 +1492,7 @@ pub fn creature_attack(world: &mut World, entities: &mut BTreeMap<i64, EntityDat
         }
         Some(a) => {
             let am = a.0[0x58];
-            let t = entities[&target].clone();
+            let t = entities.get(&target).expect("target");
             // 0x004cfddc: dodging attacks miss airborne targets.
             if (am == 0x5b || am == 0x4a) && u32_at(&t.0, 0x4c) & 1 == 0 {
                 return false;
@@ -1571,8 +1571,8 @@ pub fn creature_attack(world: &mut World, entities: &mut BTreeMap<i64, EntityDat
                 dmg = damage;
             }
             // 0x004d052b: armour or resistance, by the penetration.
-            let t = entities[&target].clone();
-            let def = if magic { resistance(&t) } else { armor(&t) };
+            let t = entities.get(&target).expect("target");
+            let def = if magic { resistance(t) } else { armor(t) };
             dmg = dmg - pen * def;
             if 0.0 > dmg {
                 dmg = 0.0;
@@ -1767,7 +1767,7 @@ pub fn creature_attack(world: &mut World, entities: &mut BTreeMap<i64, EntityDat
         states.entry(target).or_default().buffs.push(b);
         out.passives.push(passive_record(aid, target, &b));
     }
-    let t = entities[&target].clone();
+    let t = entities.get(&target).expect("target");
     if critical && t.0[0x50] != 6 {
         // 0x004d11ff: the target type's pain sound.
         let pitch = (world.rng.rand() as f32 * 0.1f32) / 32767.0f32 + 1.0f32;
