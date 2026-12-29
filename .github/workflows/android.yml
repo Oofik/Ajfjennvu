@@ -8,7 +8,9 @@ on:
 # Superseded commits on this branch should not keep compiling old APKs.
 concurrency:
   group: android-apk-${{ github.ref }}
-  cancel-in-progress: true
+  # Let an in-progress release finish; newer pushes start their own run without
+  # invalidating an APK that is already compiling or being verified.
+  cancel-in-progress: false
 
 permissions:
   contents: read
