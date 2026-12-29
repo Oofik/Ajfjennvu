@@ -2,11 +2,10 @@
 //! `creature+0x13e4` is a `SequentialBehavior` (0x0041d080) that runs its children in order
 //! until one returns true, and zeroes the acceleration when none does. The tick runs it
 //! every 32 ms of idle time (`update_creature`). Ported here: `LookAtPlayerBehavior`
-//! 0x00414730, `RandomWalkBehavior` 0x0041cbb0 and the target selection of `CombatBehavior`
-//! 0x00402f40. Not ported yet: the rest of `CombatBehavior` (chase, attack modes),
-//! `SpawnLocationBehavior` 0x00428940, `WalkPathBehavior` 0x004c5e00,
-//! `RandomInteractionBehavior` 0x0041bc20 and `CompanionBehavior` 0x00405780, which all need
-//! the path finder (0x004dd2e0) and path following (0x004db200).
+//! 0x00414730, `RandomWalkBehavior` 0x0041cbb0 and the base dispatch for `CombatBehavior`
+//! 0x00402f40. Combat chase/attack logic lives in `combat_ai.rs`; spawn-location, patrol,
+//! interaction and companion behaviours live in `behaviors_more.rs` and use the shared path
+//! finder/follower in `path.rs`.
 //!
 //! The behaviour draws from the tick thread's `rand`, which the caller has in [`World::rng`].
 
