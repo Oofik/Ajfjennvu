@@ -1115,10 +1115,8 @@ pub fn assign_lights_to_chunks(window: &ChunkWindow, ring_len: usize, lights: &[
                     continue;
                 }
                 let idx = ring_index(window, x, y);
-                if let Some(set) = sets.get_mut(idx)
-                    && set.lights.len() < LIGHT_SET_CAPACITY
-                {
-                    set.lights.push(g.light);
+                if let Some(set) = sets.get_mut(idx) {
+                    set.push(g.light);
                 }
             }
         }
@@ -2067,9 +2065,10 @@ pub fn build_frame(inputs: &RenderInputs) -> FrameCommands {
         })
         .collect();
     let chunk_sets = assign_lights_to_chunks(&inputs.window, inputs.chunks.len(), &all_lights);
-    let global = LightSet {
-        lights: all_lights.iter().take(LIGHT_SET_CAPACITY).map(|g| g.light).collect(),
-    };
+    let mut global = LightSet::default();
+    for g in all_lights.iter().take(LIGHT_SET_CAPACITY) {
+        global.push(g.light);
+    }
     let global_set = b.light_set(global);
 
     // 0x004b142f..0x004b1a6b: clouds. VS00+PS05, darkness = (sky1 + sky2)/2 with w = d,
@@ -2689,11 +2688,10 @@ mod tests {
 
     #[test]
     fn point_lights_upload_ten() {
-        let set = LightSet {
-            lights: (0..16)
-                .map(|i| PointLight { position: [i as f32, 0.0, 0.0], radius: 1.0, color: [1.0, 0.5, 0.25] })
-                .collect(),
-        };
+        let mut set = LightSet::default();
+        for i in 0..16 {
+            set.push(PointLight { position: [i as f32, 0.0, 0.0], radius: 1.0, color: [1.0, 0.5, 0.25] });
+        }
         let (pos, col) = set.upload();
         assert_eq!(pos.len(), 10);
         assert_eq!(pos[9], [9.0, 0.0, 0.0, 1.0]);
@@ -2709,12 +2707,12 @@ mod tests {
         };
         let sets = assign_lights_to_chunks(&window, 4, &[l]);
         // x range 15..45 → chunks 0 and 1; y range -5..25 → chunk 0 (and -0 → 0).
-        assert_eq!(sets[0].lights.len(), 1);
-        assert_eq!(sets[1].lights.len(), 1);
-        assert_eq!(sets[2].lights.len(), 0);
+        assert_eq!(sets[0].len(), 1);
+        assert_eq!(sets[1].len(), 1);
+        assert_eq!(sets[2].len(), 0);
         // Capacity 16.
         let many: Vec<_> = std::iter::repeat_n(l, 20).collect();
-        assert_eq!(assign_lights_to_chunks(&window, 4, &many)[0].lights.len(), 16);
+        assert_eq!(assign_lights_to_chunks(&window, 4, &many)[0].len(), 16);
     }
 
     #[test]
