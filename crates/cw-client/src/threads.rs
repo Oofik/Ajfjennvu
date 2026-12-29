@@ -999,4 +999,38 @@ mod tests {
         assert!(!chunk_mesh_pass(&shared));
         assert!(shared.lock_mesh_cs().records[0].build.is_none());
     }
+
+    /// The complete startup path must turn a pending world request into a generated zone and
+    /// at least one ready, meshed terrain chunk. This isolates worker-side world startup from
+    /// the Android presentation path.
+    #[test]
+    fn first_world_zone_becomes_a_meshed_chunk() {
+        let net = NetShared::new();
+        let shared = ClientShared::new(net, Arc::new(Vec::new()), PathBuf::new(), 25);
+        {
+            let mut cs = shared.lock_world_cs();
+            cs.requested_seed = 0x1234_5678;
+            cs.requested_name.clear();
+        }
+        let mut zone_thread = ZoneThread::default();
+        assert!(!zone_pass(&shared, &mut zone_thread), "first pass should load the requested world");
+        assert!(shared.lock_world_cs().matches(), "world request never completed");
+
+        let (cx, cy) = (100 * 8 + 4, 100 * 8 + 4);
+        {
+            let mut cs = shared.lock_world_cs();
+            cs.centres = vec![(100, 100)];
+            cs.player_block = [100 * 256 + 128, 100 * 256 + 128];
+            cs.window_origin = [cx - CHUNK_WINDOW / 2, cy - CHUNK_WINDOW / 2];
+        }
+        assert!(zone_pass(&shared, &mut zone_thread), "zone worker did not generate the nearest zone");
+        assert!(shared.read_world().zone(100, 100).is_some(), "generated zone was not published");
+        assert!(chunk_ready(&shared.read_world(), cx, cy), "interior chunk is not ready to mesh");
+
+        assert!(chunk_mesh_pass(&shared), "mesher did not build the first terrain chunk");
+        let ring = shared.lock_mesh_cs();
+        let i = ring.index(cx, cy);
+        assert_eq!(ring.records[i].coords, Some([cx, cy]));
+        assert!(ring.records[i].build.as_ref().is_some_and(|b| b.vertex_count > 0), "first terrain chunk has no vertices");
+    }
 }
