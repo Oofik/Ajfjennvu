@@ -2126,7 +2126,7 @@ impl Controller {
             let mut slice = ServerUpdate::default();
             let mut missions = Vec::new();
             let walk = &mut self.walk;
-            let cw_server::server::TickScratch { entity_ids, live_buffs } = &mut self.tick_scratch;
+            let cw_server::server::TickScratch { entity_ids, live_buffs, active_zones } = &mut self.tick_scratch;
             let clock = &mut self.clock;
             let projectiles = &mut self.projectiles;
             let deferred_saves = &mut self.deferred_saves;
@@ -2139,6 +2139,7 @@ impl Controller {
                     projectiles,
                     entity_ids,
                     live_buffs,
+                    active_zones,
                     verbose: false,
                     log_regions: false,
                     deferred_saves: Some(deferred_saves),
