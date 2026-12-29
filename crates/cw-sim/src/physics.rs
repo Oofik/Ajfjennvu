@@ -242,7 +242,7 @@ pub fn move_creature(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
         max_speed = (skill_level_factor(e, 0x4f, -1) * 0.4f32 + 0.5f32) * max_speed;
         // Recreate the original per-creature view at this point in the ordered update. Earlier
         // creatures may already have moved, so the tick-start active-zone list is not equivalent.
-        crate::consumables::player_zones_into(world, entities.values().filter(|other| other.0[0x50] == 0), sneak_zones);
+        crate::consumables::player_zones_into(world, entities.values().filter(|other| other.0[0x50] == 0), e, sneak_zones);
         crate::consumables::sneak_guard(world, entities, sneak_zones, id, flags, e, st, dt_f);
     } else if flags & 0x400 != 0 {
         let s = skill_level_factor(e, 0x63, -1);
