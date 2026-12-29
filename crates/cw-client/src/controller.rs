@@ -363,6 +363,8 @@ pub struct Controller {
     map_meshes: Vec<(ModelRef, Option<cw_render::mesh::ModelMesh>)>,
     /// Scene draw lists reused between frames.
     scene_pieces_scratch: scene::ScenePieces,
+    /// Per-frame creature records for the world map/minimap, retaining vector capacity.
+    map_creatures_scratch: Vec<cw_render::map::MapCreature>,
     /// Viewport used for the last mobile quick-slot layout.
     mobile_hud_screen: Option<[i32; 2]>,
     /// Zones the tick changed, to mark for remeshing after the world lock is released.
@@ -606,6 +608,7 @@ impl Controller {
             render_stars: Vec::new(),
             map_meshes: Vec::new(),
             scene_pieces_scratch: scene::ScenePieces::default(),
+            map_creatures_scratch: Vec::new(),
             mobile_hud_screen: None,
             dirty_zones: std::collections::BTreeSet::new(),
             remesh_all: false,
@@ -2562,11 +2565,11 @@ impl Controller {
         drop(poses_scope);
         let build_scope = profile::scope(Phase::BuildFrame);
         let player_position = nw.entities.get(&self.player.id).map(scene::entity_pos).unwrap_or([0; 3]);
-        let map_creatures = if pieces.hud_visible || self.scene.mode == FrameMode::MapScreen {
-            map_creatures(&nw.entities, &nw.states)
-        } else {
-            Vec::new()
-        };
+        let mut map_creatures = std::mem::take(&mut self.map_creatures_scratch);
+        map_creatures.clear();
+        if pieces.hud_visible || self.scene.mode == FrameMode::MapScreen {
+            map_creatures_into(&nw.entities, &nw.states, &mut map_creatures);
+        }
         drop(nw);
         let cb = cw_render::light::get_block(
             &*world,
@@ -2752,6 +2755,7 @@ impl Controller {
         sink.render(&frame, resources);
         self.map_meshes = map_meshes;
         self.ring_snapshot = ring;
+        self.map_creatures_scratch = map_creatures;
         self.scene_pieces_scratch = pieces;
     }
 
@@ -3037,9 +3041,15 @@ pub fn fresh_player_state() -> CreatureState {
 /// The creature map as `cube::WorldMap::draw` reads it (`world+4`, map order), from the
 /// creature fields (`creature+X` is `entity+(X-0x10)`).
 fn map_creatures(entities: &BTreeMap<i64, EntityData>, states: &BTreeMap<i64, CreatureState>) -> Vec<cw_render::map::MapCreature> {
-    entities
-        .iter()
-        .map(|(id, e)| {
+    let mut out = Vec::new();
+    map_creatures_into(entities, states, &mut out);
+    out
+}
+
+fn map_creatures_into(entities: &BTreeMap<i64, EntityData>, states: &BTreeMap<i64, CreatureState>, out: &mut Vec<cw_render::map::MapCreature>) {
+    out.clear();
+    out.reserve(entities.len());
+    out.extend(entities.iter().map(|(id, e)| {
             let st = states.get(id);
             let position = scene::entity_pos(e);
             let render_position = st.map_or(position, |s| s.riding.render_pos);
@@ -3056,7 +3066,7 @@ fn map_creatures(entities: &BTreeMap<i64, EntityData>, states: &BTreeMap<i64, Cr
                 hair_color: [e.0[0x6a], e.0[0x6b], e.0[0x6c]],
             }
         })
-        .collect()
+    ));
 }
 
 /// One ring record as `render` copies it out of lock C: version, coordinates, meshes.
