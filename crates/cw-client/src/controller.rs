@@ -361,6 +361,8 @@ pub struct Controller {
     render_lights: Vec<passes::GatheredLight>,
     render_stars: Vec<[f32; 4]>,
     map_meshes: Vec<(ModelRef, Option<cw_render::mesh::ModelMesh>)>,
+    /// Scene draw lists reused between frames.
+    scene_pieces_scratch: scene::ScenePieces,
     /// Viewport used for the last mobile quick-slot layout.
     /// Zones the tick changed, to mark for remeshing after the world lock is released.
     dirty_zones: std::collections::BTreeSet<(i32, i32)>,
@@ -602,6 +604,7 @@ impl Controller {
             render_lights: Vec::new(),
             render_stars: Vec::new(),
             map_meshes: Vec::new(),
+            scene_pieces_scratch: scene::ScenePieces::default(),
             mobile_hud_screen: None,
             dirty_zones: std::collections::BTreeSet::new(),
             remesh_all: false,
@@ -2520,7 +2523,19 @@ impl Controller {
         self.scene.time_of_day_ms = world.time_of_day;
         // The global `rand()` stream is the world's (`cw_world::World::rng` on the client).
         let mut rng: MsvcRand = std::mem::take(&mut world.rng);
-        let (mut pieces, sounds) = scene::gather_scene(world, &nw.entities, &nw.states, &self.projectiles, &mut self.scene, &mut self.particles, &self.models, dt, &mut rng);
+        let mut pieces = std::mem::take(&mut self.scene_pieces_scratch);
+        let sounds = scene::gather_scene_into(
+            world,
+            &nw.entities,
+            &nw.states,
+            &self.projectiles,
+            &mut self.scene,
+            &mut self.particles,
+            &self.models,
+            dt,
+            &mut rng,
+            &mut pieces,
+        );
         world.rng = rng;
         // 0x004ae27e..0x004ae370 (world frames only): the GUI root `GC+0x800884` is visible
         // exactly when no menu screen is (`scene::GuiVisibility::apply` in the gather).
@@ -2686,6 +2701,16 @@ impl Controller {
             FrameMode::World if inputs.hud_visible => Some(passes::minimap_view(&inputs)),
             _ => None,
         };
+        // Return the frame-owned draw vectors to the scene scratch object. Their capacities
+        // then survive the next gather instead of being dropped after every present.
+        pieces.chunk_props = std::mem::take(&mut inputs.chunk_props);
+        pieces.objects = std::mem::take(&mut inputs.objects);
+        pieces.creature_order = std::mem::take(&mut inputs.creature_order);
+        pieces.creature_extras = std::mem::take(&mut inputs.creature_extras);
+        pieces.shadows = std::mem::take(&mut inputs.shadows);
+        pieces.ribbons = std::mem::take(&mut inputs.ribbons);
+        pieces.far_objects = std::mem::take(&mut inputs.far_objects);
+        pieces.hud_models = std::mem::take(&mut inputs.hud_models);
         self.chunk_inputs = std::mem::take(&mut inputs.chunks);
         self.render_lights = std::mem::take(&mut inputs.lights);
         self.render_stars = std::mem::take(&mut inputs.stars);
@@ -2726,6 +2751,7 @@ impl Controller {
         sink.render(&frame, resources);
         self.map_meshes = map_meshes;
         self.ring_snapshot = ring;
+        self.scene_pieces_scratch = pieces;
     }
 
     /// `0x004128f0` for every creature in draw order, with its persistent pose object: the
