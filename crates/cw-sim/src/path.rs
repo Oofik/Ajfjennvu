@@ -195,8 +195,12 @@ fn rebuild_open_heap(path: &mut PathState) {
 fn add_node(path: &mut PathState, key: Key, v: Node) {
     path.nodes.insert(key, v);
     path.open.insert(key);
-    // Duplicate heap entries are cheap; outdated entries are skipped on pop.
+    // Duplicate heap entries are cheap; outdated entries are skipped on pop. Bound their
+    // retained memory during repeated improvements to the same open nodes.
     path.open_heap.push(Reverse((v.f, key)));
+    if path.open_heap.len() > path.open.len().saturating_mul(4).saturating_add(128) {
+        rebuild_open_heap(path);
+    }
     let replace = match path.best {
         None => true,
         Some(b) => match path.nodes.get(&b) {
