@@ -2885,6 +2885,12 @@ mod tests {
         let w = FlatWorld;
         let mut inp = inputs(&w);
         inp.white_clear = true;
+        // Match the production scene gatherer: white-clear frames deliberately pass
+        // an empty visible-chunk list to the renderer.
+        inp.visible_chunks = collect_visible_chunks(&inp, &inp.previous_frustum)
+            .into_iter()
+            .map(|(idx, _)| idx)
+            .collect();
         let f = build_frame(&inp);
         assert_eq!(f.pass(PassKind::ClearFrame).unwrap().clear.unwrap().color_argb, Some(0xffff_ffff));
         assert!(f.pass(PassKind::Sky).unwrap().draws.is_empty());
