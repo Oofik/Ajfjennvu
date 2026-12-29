@@ -1131,7 +1131,6 @@ pub fn append_lights_to_chunks(window: &ChunkWindow, ring_len: usize, lights: &[
             }
         }
     }
-    sets
 }
 
 // ---------------------------------------------------------------------------------------
