@@ -380,9 +380,11 @@ impl SceneLight {
 pub enum FarObject {
     /// A chunk prop.
     Prop {
-        /// The prop.
-        prop: Prop,
-        /// Its index in its chunk's list, from 1 (the sway phase).
+        /// Index of the source chunk in the current scene ring.
+        chunk: usize,
+        /// Index in the shared chunk build's prop slice.
+        prop_index: usize,
+        /// Its one-based index in the chunk's list (the sway phase).
         index: i32,
     },
     /// A zone static.
@@ -1074,7 +1076,7 @@ pub fn terrain_props_into(
             let dist2 = length_sq(float_from_fixed(sub3(centre, cam)));
             // 0x004b2767: `comiss dist2, near²; jbe near`.
             if dist2 > ctx.prop_near * ctx.prop_near {
-                far.push(FarEntry { object: FarObject::Prop { prop: p.clone(), index }, dist2 });
+                far.push(FarEntry { object: FarObject::Prop { chunk: idx, prop_index: (index - 1) as usize, index }, dist2 });
             } else if let Some(d) = draw_prop(ctx, p, model, dist2, ctx.prop_far, ctx.prop_near, index) {
                 out[idx].push(d);
             }
@@ -1190,8 +1192,14 @@ pub fn far_draws_into(ctx: &SceneCtx, far: &mut [FarEntry], out: &mut Vec<ModelD
     out.clear();
     for f in far.iter() {
         match &f.object {
-            FarObject::Prop { prop, index } => {
-                if let Some(model) = ctx.models.prop_model(prop.kind)
+            FarObject::Prop { chunk, prop_index, index } => {
+                // The immutable chunk build remains alive for this whole gather. Store only
+                // source indices in FarEntry instead of cloning each complete Prop record.
+                let prop = ctx.gc.chunks.get(*chunk)
+                    .and_then(|c| c.build.as_ref())
+                    .and_then(|build| build.props.get(*prop_index));
+                if let Some(prop) = prop
+                    && let Some(model) = ctx.models.prop_model(prop.kind)
                     && let Some(d) = draw_prop(ctx, prop, model, f.dist2, ctx.prop_far, ctx.prop_near, *index)
                 {
                     out.push(d);
