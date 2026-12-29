@@ -1242,7 +1242,14 @@ pub fn visible_chunks_into(gc: &SceneState, out: &mut Vec<usize>) {
             if !c.has_buffers || c.coords != [x, y] {
                 continue;
             }
-            if box_visible(&gc.previous_frustum, &gc.camera, c.aabb_min, c.aabb_max, dist) {
+            let visible = if cfg!(target_os = "android") {
+                // Android terrain must not disappear because a stale/invalid CPU frustum
+                // rejects every chunk. The world projection clips off-screen geometry later.
+                cw_render::passes::box_within_horizontal_distance(&gc.camera, c.aabb_min, c.aabb_max, dist)
+            } else {
+                box_visible(&gc.previous_frustum, &gc.camera, c.aabb_min, c.aabb_max, dist)
+            };
+            if visible {
                 out.push(idx);
             }
         }
