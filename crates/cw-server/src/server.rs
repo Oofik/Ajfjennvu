@@ -336,14 +336,14 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
     let player_count = world.players.len();
     // The original keeps the zones around players in a `std::set<Zone*>`, ordered by address;
     // coordinate order stands in for it.
-    active_zones.clear();
+    ctx.active_zones.clear();
     for player_index in 0..player_count {
         let p = world.players[player_index];
         let (zx, zy) = (zone_of(p.pos[0]), zone_of(p.pos[1]));
         for x in zx - 1..=zx + 1 {
             for y in zy - 1..=zy + 1 {
                 if world.zone(x, y).is_some() {
-                    active_zones.push((x, y));
+                    ctx.active_zones.push((x, y));
                 }
             }
         }
@@ -365,8 +365,8 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
             missions.push(rec);
         }
     }
-    active_zones.sort_unstable();
-    active_zones.dedup();
+    ctx.active_zones.sort_unstable();
+    ctx.active_zones.dedup();
     apply_removals(world, entities);
     // The clients' hits (`applyHit`, 0x00532b40) and passives (0x00532be0), then the statics
     // pass (0x00533129), the spawns (0x00535702), then per creature in id order its
@@ -376,13 +376,13 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
         apply_hit(world, entities, states, h, out, &mut dirty, ctx.verbose);
     }
     apply_passives(entities, states, &passives);
-    statics_pass(world, entities, states, active_zones, dt, play_ms, out, &mut dirty, ctx.verbose);
+    statics_pass(world, entities, states, ctx.active_zones, dt, play_ms, out, &mut dirty, ctx.verbose);
     // 0x00533b5c..0x00535702: spawn schedules and countdowns, the despawn, the players' pets,
     // orphaned pets and the dead creatures (`cw_sim::statics`).
-    cw_sim::statics::creature_pass(world, entities, states, active_zones, dt, out, &mut dirty, ctx.verbose);
+    cw_sim::statics::creature_pass(world, entities, states, ctx.active_zones, dt, out, &mut dirty, ctx.verbose);
     // 0x00535708: the spawns are the server's.
     if world.has_name && !world.is_client {
-        for &(zx, zy) in active_zones {
+        for &(zx, zy) in ctx.active_zones {
             spawn_creatures_with(world, entities, states, zx, zy, ctx.verbose);
         }
     }
