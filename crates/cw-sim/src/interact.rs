@@ -207,7 +207,7 @@ pub fn items_pass(world: &mut World, zx: i32, zy: i32, dt: i32, out: &mut Server
 /// [`crate::statics::static_effect`]; `play_ms` is the world's millisecond counter
 /// `world+0x8000bc`, already advanced by this tick's `dt`).
 #[allow(clippy::neg_cmp_op_on_partial_ord, clippy::too_many_arguments)] // `!(x > y)` also keeps a NaN seated, as the original's `comiss` does
-pub fn statics_pass(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, crate::combat::CreatureState>, active: &BTreeSet<(i32, i32)>, dt: i32, play_ms: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool) {
+pub fn statics_pass(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, crate::combat::CreatureState>, active: &[(i32, i32)], dt: i32, play_ms: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool) {
     let players: Vec<[i64; 3]> = entities.values().filter(|e| e.0[0x50] == 0).map(pos_of).collect();
     for &(zx, zy) in active {
         items_pass(world, zx, zy, dt, out);
