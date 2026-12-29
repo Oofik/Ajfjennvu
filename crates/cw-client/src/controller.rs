@@ -3186,10 +3186,26 @@ mod tests {
         let nw = net.world.lock().unwrap();
         let id = LOCAL_PLAYER_ID;
         let mut extras = Vec::new();
-        c.pose_creatures(&nw.entities, &nw.states, &[id], &BTreeMap::new(), &mut extras);
+        let body_materials = BTreeMap::from([(id, [1.0; 4])]);
+        let mut creature_inputs = Vec::new();
+        c.pose_creatures_into(
+            &nw.entities,
+            &nw.states,
+            &[id],
+            &body_materials,
+            &mut extras,
+            &mut creature_inputs,
+        );
         assert!(!c.scene.poses.contains_key(&id));
         c.scene.explode_pending.insert(id);
-        c.pose_creatures(&nw.entities, &nw.states, &[id], &BTreeMap::new(), &mut extras);
+        c.pose_creatures_into(
+            &nw.entities,
+            &nw.states,
+            &[id],
+            &body_materials,
+            &mut extras,
+            &mut creature_inputs,
+        );
         let v = c.scene.poses[&id];
         assert_eq!(v.origin, [-5 << 16, 7 << 16]);
         assert_eq!((v.root_off, v.trails), (c.poses[&id].root_off, c.poses[&id].trails));
