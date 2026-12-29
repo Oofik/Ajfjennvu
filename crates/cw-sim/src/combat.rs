@@ -619,7 +619,7 @@ pub fn apply_hit(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, st
                     }
                     wf32(&mut t.0, 0x15c, hp);
                     // Healing an enemy's target draws its aggression.
-                    if let Some(att) = &attacker {
+                    if aid != 0 && let Some(att) = entities.get(&aid) {
                         let ids: Vec<i64> = entities.keys().copied().collect();
                         for id in ids {
                             let c = &entities[&id];
@@ -650,7 +650,7 @@ pub fn apply_hit(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, st
                     }
                 }
             } else {
-                let can = damageable(&entities[&tid]) && attacker.as_ref().is_none_or(damageable);
+                let can = damageable(&entities[&tid]) && (aid == 0 || entities.get(&aid).is_none_or(damageable));
                 if can {
                     let t = entities.get_mut(&tid).expect("target");
                     let hp = f32_at(&t.0, 0x15c) - damage;
