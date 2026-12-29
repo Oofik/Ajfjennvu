@@ -839,15 +839,17 @@ pub fn creature_pass(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
     let mut ids = Vec::new();
     let mut gone = Vec::new();
     let mut target_ids = Vec::new();
-    creature_pass_with_target_scratch(world, entities, states, active, dt, out, dirty, verbose, &mut ids, &mut gone, &mut target_ids);
+    let players: Vec<[i64; 3]> = entities.values().filter(|e| e.0[0x50] == 0).map(|e| pos_at(&e.0)).collect();
+    creature_pass_with_target_scratch(world, entities, states, active, &players, dt, out, dirty, verbose, &mut ids, &mut gone, &mut target_ids);
 }
 
 pub fn creature_pass_with_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, active: &[(i32, i32)], dt: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool, ids: &mut Vec<i64>, gone: &mut Vec<i64>) {
     let mut target_ids = Vec::new();
-    creature_pass_with_target_scratch(world, entities, states, active, dt, out, dirty, verbose, ids, gone, &mut target_ids);
+    let players: Vec<[i64; 3]> = entities.values().filter(|e| e.0[0x50] == 0).map(|e| pos_at(&e.0)).collect();
+    creature_pass_with_target_scratch(world, entities, states, active, &players, dt, out, dirty, verbose, ids, gone, &mut target_ids);
 }
 
-pub fn creature_pass_with_target_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, active: &[(i32, i32)], dt: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool, ids: &mut Vec<i64>, gone: &mut Vec<i64>, target_ids: &mut Vec<i64>) {
+pub fn creature_pass_with_target_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, active: &[(i32, i32)], players: &[[i64; 3]], dt: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool, ids: &mut Vec<i64>, gone: &mut Vec<i64>, target_ids: &mut Vec<i64>) {
     if world.is_client {
         client_pet_owners(entities, states);
         if world.fix_pet_leveling {
@@ -856,7 +858,7 @@ pub fn creature_pass_with_target_scratch(world: &mut World, entities: &mut BTree
         return;
     }
     spawn_schedules(world, active, dt);
-    despawn_with_scratch(world, entities, states, ids, gone);
+    despawn_with_players_and_scratch(world, entities, states, players, ids, gone);
     player_pets_with_scratch(world, entities, states, ids);
     orphan_pets_with_scratch(world, entities, states, ids);
     dead_creatures_with_target_scratch(world, entities, states, dt, out, dirty, verbose, ids, gone, target_ids);
