@@ -817,20 +817,21 @@ fn engaged_now(e: &EntityData, guard: f32, haste: bool) -> bool {
 
 /// `0x004036ce..0x004052de`: the reach, then the chase or the attack choice.
 fn chase_or_attack(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, ai: &mut CreatureAi, path: &mut path::PathState, id: i64, tid: i64, elapsed: i32, cs: &mut CombatState, calm: bool, out: &mut ServerUpdate) -> bool {
-    let me = entities[&id].clone();
-    let te = entities[&tid].clone();
+    // Snapshot only the fields needed for range and feeding decisions. Both full entity
+    // records contain inventory/equipment and are several kilobytes each.
+    let (my_pos, t_pos, my_sx, t_sx, ranged, mode, creature_type, hostile, parent, is_fed) = {
+        let me = entities.get(&id).expect("creature");
+        let te = entities.get(&tid).expect("combat target");
+        (pos_at(me), pos_at(te), f32_at(&me.0, 0x70), f32_at(&te.0, 0x70), is_ranged(me), me.0[0x58], i32_at(&me.0, 0x54), me.0[0x50], i64_at(&me.0, 0x188), feeding(te, me))
+    };
     let (guard, haste) = guard_haste(states, id);
-    let my_pos = pos_at(&me.0);
-    let t_pos = pos_at(&te.0);
     let d = diff_blocks(t_pos, my_pos);
     let (dx, dy, dz) = (d[0], d[1], d[2]);
-    let my_sx = f32_at(&me.0, 0x70);
-    let t_sx = f32_at(&te.0, 0x70);
     let mut reach = my_sx * 2.0f32 + t_sx;
     // 0x004037ee: line of sight, then the reach by attack.
     let los = path::line_of_sight(world, my_pos, t_pos, true, 200.0);
-    if is_ranged(&me) && los {
-        let m = me.0[0x58];
+    if ranged && los {
+        let m = mode;
         if matches!(m, 0x57 | 0x56 | 0x59) {
             if !(mode_time(&me) < skill_windup(&me, guard, haste, -1)) {
                 reach = 50.0;
@@ -839,10 +840,10 @@ fn chase_or_attack(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, 
             reach = 50.0;
         }
     }
-    if matches!(i32_at(&me.0, 0x54), 0x2f | 0x6f | 0x71 | 0x70) {
+    if matches!(creature_type, 0x2f | 0x6f | 0x71 | 0x70) {
         reach = 20.0;
     }
-    let m = me.0[0x58];
+    let m = mode;
     if matches!(m, 0x5f | 0x1c | 0x6c) {
         reach = 50.0;
     }
@@ -876,9 +877,7 @@ fn chase_or_attack(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, 
     clear_path(path, states.entry(id).or_default());
     ai.f13e0 = 0;
     set_vec3f(&mut ent(entities, id).0, 0x30, [0.0; 3]);
-    let hostile = me.0[0x50];
-    let parent = i64_at(&me.0, 0x188);
-    if !calm && feeding(&te, &me) && (hostile != 5 || parent == 0) && reach2 >= dsq {
+    if !calm && is_fed && (hostile != 5 || parent == 0) && reach2 >= dsq {
         // 0x00403a34: being fed: five feeding modes (0x6e), then tamed.
         states.entry(id).or_default().last_target = tid;
         let e = ent(entities, id);
