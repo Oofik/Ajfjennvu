@@ -1201,7 +1201,7 @@ pub fn far_draws_into(ctx: &SceneCtx, far: &mut [FarEntry], out: &mut Vec<ModelD
                 if let Some(z) = ctx.world.zone(zone.0, zone.1)
                     && let Some(s) = z.statics.get(*index)
                 {
-                    out.extend(statics::draw_static(ctx, s, *zone, *index, f.dist2, ctx.static_far, ctx.static_near));
+                    statics::draw_static_into(ctx, s, f.dist2, ctx.static_far, ctx.static_near, out);
                 }
             }
         }
