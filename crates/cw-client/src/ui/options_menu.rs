@@ -38,8 +38,7 @@ pub const ROWS: [(&str, Option<OptionKey>); 11] = [
 /// Android has no desktop display-mode toggle. Keep the native-resolution row and
 /// expose the remaining ten settings; there is no mobile quality selector.
 #[cfg(target_os = "android")]
-pub const ROWS: [(&str, Option<OptionKey>); 10] = [
-    ("Resolution", None),
+pub const ROWS: [(&str, Option<OptionKey>); 9] = [
     ("Anti-aliasing", Some(OptionKey::AntiAliasing)),
     ("Render Distance", Some(OptionKey::RenderDistance)),
     ("Sound FX Volume", Some(OptionKey::SoundVolume)),
@@ -162,7 +161,6 @@ impl OptionsMenu {
         #[cfg(target_os = "android")]
         {
             vec![
-                resolution,
                 if o.anti_aliasing < 1 { "Disabled".to_string() } else { format!("{}x", o.anti_aliasing * 2) },
                 pct(o.render_distance),
                 pct(o.sound_volume),
