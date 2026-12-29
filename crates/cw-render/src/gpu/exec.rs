@@ -560,42 +560,6 @@ enum Target {
     Surface(u32),
 }
 
-/// Private render-surface slot for Android's deliberately low-resolution 3D scene.
-const MOBILE_WORLD_SURFACE_ID: u32 = u32::MAX;
-
-/// Keep the depth clear, minimap and GUI at native resolution. The earlier passes are the
-/// 3D scene and can be rendered smaller on mobile without blurring text or controls.
-fn is_mobile_world_pass(kind: PassKind) -> bool {
-    !matches!(kind, PassKind::ClearDepth | PassKind::Minimap | PassKind::Gui | PassKind::GuiModels | PassKind::HudModels)
-}
-
-/// The full-screen map is a native-resolution UI mode, not the in-world 3D scene.
-/// Its compass, labels and map detail must stay crisp at every mobile quality setting.
-fn uses_mobile_world_target(render_scale: f32, frame: &FrameCommands) -> bool {
-    // A clear-only + GUI frame (the start/loading screen) has no 3D scene to downscale.
-    // The full-screen map is a native-resolution UI mode; it is deliberately excluded too.
-    let has_world_content = frame.passes.iter().any(|pass| {
-        matches!(
-            pass.kind,
-            PassKind::Sky
-                | PassKind::Stars
-                | PassKind::Sun
-                | PassKind::Clouds
-                | PassKind::Terrain
-                | PassKind::Objects
-                | PassKind::Creatures
-                | PassKind::Shadows
-                | PassKind::Ribbons
-                | PassKind::Water
-                | PassKind::FarObjects
-                | PassKind::Ghosts
-        )
-    });
-    render_scale < 0.999
-        && has_world_content
-        && !frame.passes.iter().any(|pass| pass.kind == PassKind::MapScreen)
-}
-
 #[derive(Clone, Copy, Debug)]
 enum WorldGeom {
     Chunk { chunk: usize, buffer: usize, water: bool, index_count: u32 },
@@ -692,8 +656,6 @@ pub struct Executor {
     scratch_fixed_groups: HashMap<(Option<TextureRef>, SamplerState), wgpu::BindGroup>,
     scratch_gui_groups: HashMap<(Option<TextureRef>, Option<u32>, Option<TextureRef>), wgpu::BindGroup>,
     scratch_screen_groups: HashMap<(u32, bool), wgpu::BindGroup>,
-    /// Scale of the Android 3D scene; 1.0 leaves rendering unchanged.
-    render_scale: f32,
     /// The times of the last [`Executor::render`].
     pub timings: FrameTimings,
 }
@@ -794,7 +756,6 @@ impl Executor {
             scratch_fixed_groups: HashMap::new(),
             scratch_gui_groups: HashMap::new(),
             scratch_screen_groups: HashMap::new(),
-            render_scale: 1.0,
             timings: FrameTimings::default(),
         }
     }
@@ -802,12 +763,6 @@ impl Executor {
     /// The colour format the pipelines were built for.
     pub fn color_format(&self) -> wgpu::TextureFormat {
         self.color_format
-    }
-
-    /// Set the scale of the 3D scene. The upscaled result uses nearest-neighbour sampling,
-    /// preserving the deliberately blocky look while reducing fragment work on mobile.
-    pub fn set_render_scale(&mut self, scale: f32) {
-        self.render_scale = if scale.is_finite() { scale.clamp(0.1, 1.0) } else { 1.0 };
     }
 
     /// Draw one frame into the window: acquire the back buffer, [`Executor::encode`],
@@ -825,14 +780,6 @@ impl Executor {
         self.timings = FrameTimings { acquire: t0.elapsed(), ..FrameTimings::default() };
         let back = back?;
         let t1 = std::time::Instant::now();
-        let mobile_world = uses_mobile_world_target(self.render_scale, frame);
-        if mobile_world {
-            let width = ((ctx.config.width as f32 * self.render_scale).round() as u32).max(1);
-            let height = ((ctx.config.height as f32 * self.render_scale).round() as u32).max(1);
-            res.ensure_surface(&ctx.device, MOBILE_WORLD_SURFACE_ID, width, height);
-        } else {
-            res.remove_surface(MOBILE_WORLD_SURFACE_ID);
-        }
         let mut encoder = ctx.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
         let target = match &ctx.msaa_view {
             // The anti-aliasing option: draw multisampled, resolve into the surface texture.
@@ -1029,38 +976,11 @@ impl Executor {
                 Target::Surface(id) => res.surfaces.get(&id).map(|s| (s.width, s.height)),
             }
         };
-        let mobile_world = uses_mobile_world_target(self.render_scale, frame);
-        let mut world_blitted = false;
         let mut current: Option<Target> = None;
         for pass in &frame.passes {
-            let world_pass = mobile_world && is_mobile_world_pass(pass.kind);
-            if mobile_world && !world_pass && !world_blitted {
-                // Finish the low-resolution world target, switch to the native back buffer,
-                // and upscale the scene before the minimap and the GUI are rendered.
-                ops.push(Op::Begin { target: Target::Back, color: None, depth: None, stencil: None });
-                current = Some(Target::Back);
-                self.quad(
-                    &mut ring,
-                    &mut quad_verts,
-                    &mut ops,
-                    (target.width, target.height),
-                    MOBILE_WORLD_SURFACE_ID,
-                    PipelineKind::Blit,
-                    true,
-                    [0.0; 4],
-                    [1.0; 4],
-                    [0.0, 0.0, target.width as f32, target.height as f32],
-                    1.0,
-                );
-                world_blitted = true;
-            }
-            let t = if world_pass {
-                Target::Surface(MOBILE_WORLD_SURFACE_ID)
-            } else {
-                match pass.target {
-                    RenderTarget::Backbuffer => Target::Back,
-                    RenderTarget::Surface(id) => Target::Surface(id),
-                }
+            let t = match pass.target {
+                RenderTarget::Backbuffer => Target::Back,
+                RenderTarget::Surface(id) => Target::Surface(id),
             };
             if size_of_target(t, res).is_none() {
                 stats.skipped += pass.draws.len() as u32;
@@ -1136,24 +1056,6 @@ impl Executor {
                 }
             }
         }
-        if mobile_world && !world_blitted {
-            // A frame containing only world passes still needs its offscreen result presented.
-            ops.push(Op::Begin { target: Target::Back, color: None, depth: None, stencil: None });
-            self.quad(
-                &mut ring,
-                &mut quad_verts,
-                &mut ops,
-                (target.width, target.height),
-                MOBILE_WORLD_SURFACE_ID,
-                PipelineKind::Blit,
-                true,
-                [0.0; 4],
-                [1.0; 4],
-                [0.0, 0.0, target.width as f32, target.height as f32],
-                1.0,
-            );
-        }
-
         // ---- 2. upload -----------------------------------------------------------------
         if ring.data.is_empty() {
             ring.data.resize(self.align as usize, 0);
@@ -1611,39 +1513,6 @@ pub fn world_constants(frame: &FrameCommands, draw: &Draw) -> (WorldVsConstants,
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn mobile_world_target_is_only_used_for_3d_world_frames() {
-        let mut frame = FrameCommands::default();
-        let pass = |kind| Pass {
-            kind,
-            range: (0, 0),
-            target: RenderTarget::Backbuffer,
-            clear: None,
-            state: PipelineState {
-                program: Program::WORLD,
-                depth: DepthState { test: true, write: true, func: CompareFunc::LessEqual },
-                blend: BlendState::ALPHA,
-                cull: Cull::None,
-                color_write: 0xf,
-                sampler0: SamplerState::DEFAULT,
-            },
-            draws: Vec::new(),
-        };
-
-        // GUI-only start/loading screen: clear + GUI, no 3D work to scale.
-        frame.passes = vec![pass(PassKind::ClearFrame), pass(PassKind::Gui)];
-        assert!(!uses_mobile_world_target(0.5, &frame));
-
-        // Full-screen map uses native resolution for map detail and compass.
-        frame.passes = vec![pass(PassKind::ClearFrame), pass(PassKind::Sky), pass(PassKind::MapScreen)];
-        assert!(!uses_mobile_world_target(0.5, &frame));
-
-        // Actual gameplay world still uses the scaled target at reduced quality.
-        frame.passes = vec![pass(PassKind::ClearFrame), pass(PassKind::Sky), pass(PassKind::Terrain)];
-        assert!(uses_mobile_world_target(0.5, &frame));
-        assert!(!uses_mobile_world_target(1.0, &frame));
-    }
 
     #[test]
     fn fans_and_strips_expand() {
