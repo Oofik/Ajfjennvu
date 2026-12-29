@@ -388,7 +388,7 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
     cw_sim::statics::creature_pass_with_scratch(world, entities, states, ctx.active_zones, dt, out, &mut dirty, ctx.verbose, ctx.entity_ids, ctx.gone_ids);
     // 0x00535708: the spawns are the server's.
     if world.has_name && !world.is_client {
-        for &(zx, zy) in ctx.active_zones {
+        for &(zx, zy) in ctx.active_zones.iter() {
             spawn_creatures_with(world, entities, states, zx, zy, ctx.verbose);
         }
     }
