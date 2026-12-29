@@ -1606,7 +1606,7 @@ impl Controller {
         // The world tick and everything under lock A.
         let sounds = self.simulate(dt);
         let _send = profile::scope(Phase::Send);
-        for s in sounds {
+        for s in &pieces.sound_cues {
             let l = self.listener();
             // 0x00495630..: the camera shakes on sounds 0x51 and 0x52 (`audio::play_record`).
             if self.audio.play_record(&l, &s) {
@@ -2524,7 +2524,7 @@ impl Controller {
         // The global `rand()` stream is the world's (`cw_world::World::rng` on the client).
         let mut rng: MsvcRand = std::mem::take(&mut world.rng);
         let mut pieces = std::mem::take(&mut self.scene_pieces_scratch);
-        let sounds = scene::gather_scene_into(
+        scene::gather_scene_into(
             world,
             &nw.entities,
             &nw.states,
