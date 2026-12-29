@@ -726,7 +726,7 @@ pub fn combat_update(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
             let mut found: Option<i64> = None;
             if (hostile != 5 || parent == 0) && cs.search_ms <= 0 && !calm {
             // 0x00403343: the nearest enemy in range and in sight.
-            let my_pos = pos_at(me);
+            let my_pos = pos_at(&me.0);
             let mut best = cs.range * cs.range;
             let axis_range = cs.range.abs();
             // Iteration remains in ascending entity-id order, preserving tie selection.
@@ -822,7 +822,7 @@ fn chase_or_attack(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, 
     let (my_pos, t_pos, my_sx, t_sx, ranged, mode, creature_type, hostile, parent, is_fed) = {
         let me = entities.get(&id).expect("creature");
         let te = entities.get(&tid).expect("combat target");
-        (pos_at(me), pos_at(te), f32_at(&me.0, 0x70), f32_at(&te.0, 0x70), is_ranged(me), me.0[0x58], i32_at(&me.0, 0x54), me.0[0x50], i64_at(&me.0, 0x188), feeding(te, me))
+        (pos_at(&me.0), pos_at(&te.0), f32_at(&me.0, 0x70), f32_at(&te.0, 0x70), is_ranged(me), me.0[0x58], i32_at(&me.0, 0x54), me.0[0x50], i64_at(&me.0, 0x188), feeding(te, me))
     };
     let (guard, haste) = guard_haste(states, id);
     let ranged_windup_done = {
@@ -937,7 +937,7 @@ fn chase(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &m
     }
     let (t_pos, target_flags, target_height, target_width) = {
         let te = entities.get(&tid).expect("combat target");
-        (pos_at(te), u32_at(&te.0, 0x4c), f32_at(&te.0, 0x78), f32_at(&te.0, 0x70))
+        (pos_at(&te.0), u32_at(&te.0, 0x4c), f32_at(&te.0, 0x78), f32_at(&te.0, 0x70))
     };
     let (nx, ny, nz);
     {
@@ -967,7 +967,7 @@ fn chase(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &m
     }
     let (my_pos, my_height, my_width, my_flags) = {
         let me = entities.get(&id).expect("creature");
-        (pos_at(me), f32_at(&me.0, 0x78), f32_at(&me.0, 0x70), u32_at(&me.0, 0x4c))
+        (pos_at(&me.0), f32_at(&me.0, 0x78), f32_at(&me.0, 0x70), u32_at(&me.0, 0x4c))
     };
     if los {
         // 0x004050b1: the straight walk works: no path.
