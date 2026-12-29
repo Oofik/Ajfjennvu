@@ -22,7 +22,7 @@ use cw_sim::combat::{CreatureState, apply_hit, apply_passives};
 use cw_sim::physics::move_creature;
 use cw_sim::update::update_creature_with_scratch;
 use cw_sim::creature::entity_from_spawn;
-use cw_sim::interact::{K, dist_sq, ground_item_record, handle_interacts, static_record, statics_pass, tail};
+use cw_sim::interact::{K, dist_sq, ground_item_record, handle_interacts, handle_interacts_iter, static_record, statics_pass, tail};
 
 /// Entity ids handed to players (`acceptLoop`: the first free of 1..10).
 pub const MAX_PLAYERS: i64 = 10;
@@ -261,6 +261,8 @@ pub struct TickScratch {
     pub active_zones: Vec<(i32, i32)>,
     /// IDs deleted by the static/creature pass, reusing its deletion scratch.
     pub gone_ids: Vec<i64>,
+    /// AI-generated interactions appended after a player's network packets.
+    pub interactions: Vec<Interact>,
     /// Active buffs reused by each sequential creature update.
     pub live_buffs: Vec<cw_sim::combat::Buff>,
 }
@@ -272,6 +274,7 @@ pub struct TickCtx<'a> {
     pub live_buffs: &'a mut Vec<cw_sim::combat::Buff>,
     pub active_zones: &'a mut Vec<(i32, i32)>,
     pub gone_ids: &'a mut Vec<i64>,
+    pub interactions: &'a mut Vec<Interact>,
     /// `--verbose`: log spawns and the combat details.
     pub verbose: bool,
     /// Print the "Missions of region .. activated." line (the dedicated server's log).
@@ -298,8 +301,8 @@ pub fn world_tick(server: &Server, world: &mut World, entities: &mut BTreeMap<i6
     let mut rng = server.tick_rng.lock().unwrap();
     std::mem::swap(&mut world.rng, &mut rng);
     let mut scratch = server.tick_scratch.lock().unwrap();
-    let TickScratch { entity_ids, live_buffs, active_zones, gone_ids } = &mut *scratch;
-    let mut ctx = TickCtx { clock: &mut clock, projectiles: &mut projectiles, entity_ids, live_buffs, active_zones, gone_ids, verbose: server.verbose, log_regions: true, deferred_saves: None };
+    let TickScratch { entity_ids, live_buffs, active_zones, gone_ids, interactions: interaction_scratch } = &mut *scratch;
+    let mut ctx = TickCtx { clock: &mut clock, projectiles: &mut projectiles, entity_ids, live_buffs, active_zones, gone_ids, interactions: interaction_scratch, verbose: server.verbose, log_regions: true, deferred_saves: None };
     world_tick_with(&mut ctx, world, entities, states, dt, interacts, hits, passives, missions, out, &mut |_, _, _, _| {});
     std::mem::swap(&mut world.rng, &mut rng);
 }
@@ -389,10 +392,11 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
             spawn_creatures_with(world, entities, states, zx, zy, ctx.verbose);
         }
     }
-    let mut by_player: BTreeMap<i64, Vec<Interact>> = BTreeMap::new();
-    for (id, it) in interacts {
-        by_player.entry(id).or_default().push(it);
-    }
+    // The old per-player BTreeMap allocated a tree node and a Vec for each player every tick.
+    // Stable sorting groups IDs while preserving packet order within each player's queue.
+    let mut interacts = interacts;
+    interacts.sort_by_key(|(id, _)| *id);
+    let mut interaction_cursor = 0usize;
     // The per-creature loop (0x005362e2, id order): a player's queued interactions, then
     // the HP clamp, timers, buffs, regeneration and threat of `update_creature`.
     ctx.entity_ids.clear();
@@ -400,14 +404,25 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
     ctx.live_buffs.clear();
     for id in ctx.entity_ids.iter().copied() {
         // 0x005362ac: the creature's interaction queue (`creature+0x130c`) is dispatched for
-        // every creature: a player's client packets, a villager's RandomInteraction uses.
-        // Each player's queue is consumed exactly once, so move it out instead of cloning every interaction.
-        let mut packets: Vec<Interact> = by_player.remove(&id).unwrap_or_default();
-        if let Some(root) = states.get_mut(&id).and_then(|st| st.ai_root.as_mut()) {
-            cw_sim::behaviors_more::take_queued_interactions(root, &mut packets);
+        // every creature: network packets first, then a villager's AI-generated interactions.
+        while interaction_cursor < interacts.len() && interacts[interaction_cursor].0 < id {
+            interaction_cursor += 1;
         }
-        if !packets.is_empty() {
-            handle_interacts(world, entities, states, id, &packets, out, &mut dirty, ctx.verbose);
+        let packet_start = interaction_cursor;
+        while interaction_cursor < interacts.len() && interacts[interaction_cursor].0 == id {
+            interaction_cursor += 1;
+        }
+        // This scratch vector holds only AI interactions; network packets stay borrowed from
+        // the sorted input vector, avoiding one allocation and one move per player.
+        ctx.interactions.clear();
+        if let Some(root) = states.get_mut(&id).and_then(|st| st.ai_root.as_mut()) {
+            cw_sim::behaviors_more::take_queued_interactions(root, ctx.interactions);
+        }
+        if packet_start < interaction_cursor {
+            handle_interacts_iter(world, entities, states, id, interacts[packet_start..interaction_cursor].iter().map(|(_, it)| it), out, &mut dirty, ctx.verbose);
+        }
+        if !ctx.interactions.is_empty() {
+            handle_interacts(world, entities, states, id, ctx.interactions, out, &mut dirty, ctx.verbose);
         }
         if !entities.contains_key(&id) {
             continue;
