@@ -1591,7 +1591,7 @@ pub fn creature_attack(world: &mut World, entities: &mut BTreeMap<i64, EntityDat
                     y = s * dir[1];
                 }
                 let vel = [x * 4.0f32, y * 4.0f32, 5.0f32];
-                for o in &items {
+                for o in items {
                     spirit_particles(t_pos, vel, ratio, strong, &a.0[*o..*o + 0x118], out);
                 }
             }
@@ -1602,7 +1602,7 @@ pub fn creature_attack(world: &mut World, entities: &mut BTreeMap<i64, EntityDat
                 // Weapon item records are immutable during this attack. Read them from
                 // the attacker snapshot instead of cloning its multi-kilobyte entity for
                 // every struck hand.
-                for o in &items {
+                for o in items {
                     let it = &a.0[*o..*o + 0x118];
                     for j in 0..i32_at(it, 0x114).max(0) as usize {
                         let kind = it[0x17 + j * 8];
