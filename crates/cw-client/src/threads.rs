@@ -232,6 +232,8 @@ pub struct ClientShared {
     pub running: AtomicBool,
     /// `GC+0x8005b0`: the zone thread runs while it is set.
     pub zone_running: AtomicBool,
+    /// Mobile lifecycle pause: stop CPU-heavy world generation and chunk meshing off-screen.
+    pub paused: AtomicBool,
     /// `GC+0x180` (options `renderDistance`), read by the mesher under lock A.
     pub render_distance: AtomicI32,
     /// The world model table (`world+0x20`) every loaded world shares.
@@ -267,6 +269,7 @@ impl ClientShared {
             tiles: Arc::new(Mutex::new(MapTiles::new())),
             running: AtomicBool::new(true),
             zone_running: AtomicBool::new(true),
+            paused: AtomicBool::new(false),
             render_distance: AtomicI32::new(render_distance),
             models,
             game_dir,
@@ -569,6 +572,10 @@ impl WorldAccess for SharedWorld<'_> {
 /// `chunkMeshThread 0x004690a0`: passes while `GC+0x800584` is set, `Sleep(5)` after each.
 pub fn chunk_mesh_loop(shared: Arc<ClientShared>) {
     while shared.running.load(Ordering::Relaxed) {
+        if shared.paused.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(100));
+            continue;
+        }
         chunk_mesh_pass(&shared);
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -875,6 +882,10 @@ fn load_world(shared: &ClientShared, st: &mut ZoneThread, seed: i32, name: &str)
 pub fn zone_loop(shared: Arc<ClientShared>) {
     let mut st = ZoneThread::default();
     while shared.zone_running.load(Ordering::Relaxed) {
+        if shared.paused.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(100));
+            continue;
+        }
         zone_pass(&shared, &mut st);
         std::thread::sleep(Duration::from_millis(0x14));
     }
