@@ -34,7 +34,8 @@
 // The comparisons keep the original's NaN behaviour and the sums its operand order.
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::too_many_arguments, clippy::too_many_lines, clippy::cognitive_complexity, clippy::excessive_precision)]
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, VecDeque};
 
 use cw_net::EntityData;
 use cw_world::World;
@@ -68,6 +69,8 @@ pub struct PathState {
     pub nodes: BTreeMap<Key, Node>,
     /// `+0x1414` (size at `+0x1418`): the open list.
     pub open: BTreeSet<Key>,
+    /// Lazy min-heap ordered by `(f, block key)`; stale entries are discarded when popped.
+    pub open_heap: BinaryHeap<Reverse<(i32, Key)>>,
     /// `+0x141c`: the block the search is rooted at (`[-1; 3]` from the constructor).
     pub current: Key,
     /// `+0x1428`: the start position (16.16 fixed).
@@ -92,6 +95,7 @@ impl Default for PathState {
             best: None,
             nodes: BTreeMap::new(),
             open: BTreeSet::new(),
+            open_heap: BinaryHeap::new(),
             current: [-1; 3],
             start: [0; 3],
             goal: [0; 3],
@@ -178,9 +182,21 @@ fn int_float_int(v: i32) -> i32 {
 /// `Creature::addPathNode` 0x004dd1a0: `map[key] = value`, the key goes on the open list, and
 /// the best node becomes this one when the map had none or its `h` is smaller than the best's
 /// (read after the store).
+/// Rebuild the lazy priority queue from the authoritative node map and open set.
+fn rebuild_open_heap(path: &mut PathState) {
+    path.open_heap.clear();
+    for &key in &path.open {
+        if let Some(node) = path.nodes.get(&key) {
+            path.open_heap.push(Reverse((node.f, key)));
+        }
+    }
+}
+
 fn add_node(path: &mut PathState, key: Key, v: Node) {
     path.nodes.insert(key, v);
     path.open.insert(key);
+    // Duplicate heap entries are cheap; outdated entries are skipped on pop.
+    path.open_heap.push(Reverse((v.f, key)));
     let replace = match path.best {
         None => true,
         Some(b) => match path.nodes.get(&b) {
@@ -202,6 +218,7 @@ fn add_node(path: &mut PathState, key: Key, v: Node) {
 pub fn clear_path(path: &mut PathState, st: &mut CreatureState) {
     path.nodes.clear();
     path.open.clear();
+    path.open_heap.clear();
     path.waypoints.clear();
     path.best = None;
     st.ignored_statics.clear();
@@ -347,24 +364,27 @@ pub fn search_step(world: &World, e: &EntityData, st: &mut CreatureState, path: 
     if path.open.is_empty() {
         return false;
     }
-    // 0x004ddf01: the open node with the smallest f.
-    let mut sel_key = *path.open.iter().next().unwrap();
-    let mut sel: Option<Node> = None;
-    for k in path.open.iter() {
-        if let Some(v) = path.nodes.get(k)
-            && (sel.is_none() || v.f < sel.unwrap().f)
-        {
-            sel = Some(*v);
-            sel_key = *k;
-        }
+    // 0x004ddf01: the open node with the smallest f, breaking ties by block key.
+    // The heap is lazy: a cheaper update pushes a new entry and its old entry is ignored.
+    // Rebuild only when a caller populated the legacy open set directly (tests/compatibility).
+    if path.open_heap.is_empty() {
+        rebuild_open_heap(path);
     }
-    let k = sel_key;
+    let k = loop {
+        let Some(Reverse((f, key))) = path.open_heap.peek().copied() else { return false };
+        let valid = path.open.contains(&key) && path.nodes.get(&key).is_some_and(|node| node.f == f);
+        if valid {
+            path.open_heap.pop();
+            break key;
+        }
+        path.open_heap.pop();
+    };
     path.open.remove(&k);
     if k == gb {
         return false;
     }
     // Every open key has a node; the original would dereference null otherwise.
-    let Some(cur) = sel else { return false };
+    let Some(cur) = path.nodes.get(&k).copied() else { return false };
     let scale = vec3f_at(&e.0, 0x70);
 
     // 0x004ddfd7: the box standing in the node. Centre z uses the double product.
@@ -883,28 +903,11 @@ pub fn follow_path(world: &mut World, e: &mut EntityData, st: &mut CreatureState
 fn reroot(path: &mut PathState, nk: Key) {
     path.current = nk;
     path.start = key_fixed(nk);
-    // Up to 70 open nodes with the smallest h (first in key order on a tie) stay open.
-    // Performance note for a future optimiser: quadratic in the open list, as the original.
-    let mut kept = BTreeSet::new();
-    let count = path.open.len().min(70);
-    for _ in 0..count {
-        let mut pick: Option<Key> = None;
-        let mut best_h: i32 = -1;
-        for k in path.open.iter() {
-            if let Some(v) = path.nodes.get(k)
-                && (best_h < 0 || v.h < best_h)
-            {
-                best_h = v.h;
-                pick = Some(*k);
-            }
-        }
-        if best_h >= 0
-            && let Some(p) = pick
-        {
-            kept.insert(p);
-            path.open.remove(&p);
-        }
-    }
+    // Up to 70 open nodes with the smallest h stay open; block key breaks ties, matching
+    // the original BTreeSet scan. One sort replaces up to 70 complete scans of the open set.
+    let mut candidates: Vec<(i32, Key)> = path.open.iter().filter_map(|k| path.nodes.get(k).map(|v| (v.h, *k))).collect();
+    candidates.sort_unstable();
+    let kept: BTreeSet<Key> = candidates.into_iter().take(70).map(|(_, key)| key).collect();
     path.open = kept;
     // The chains from the kept nodes back to the root survive.
     let anchor = path.nodes.get(&nk).copied();
@@ -952,6 +955,7 @@ fn reroot(path: &mut PathState, nk: Key) {
         path.open.remove(&k);
     }
     path.nodes = new_nodes;
+    rebuild_open_heap(path);
     // The best node: the first with the smallest h.
     path.best = None;
     let mut best_h = 0;
