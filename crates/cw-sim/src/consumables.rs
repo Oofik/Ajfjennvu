@@ -8,7 +8,7 @@
 // The comparisons keep the original's NaN behaviour and the sums its operand order.
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::assign_op_pattern, clippy::needless_range_loop)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use cw_net::EntityData;
 use cw_net::ServerUpdate;
