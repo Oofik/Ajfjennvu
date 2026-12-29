@@ -117,7 +117,7 @@ fn unstick(world: &World, e: &mut EntityData, st: &mut CreatureState) {
 /// The movement of one living creature this tick, from `delta = accel * dt_s` (0x0053ed04) to
 /// the roll timer and aim smoothing before the loop's `++creature` (0x00545be1).
 #[allow(clippy::too_many_lines, clippy::cognitive_complexity)]
-pub fn move_creature(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, active_zones: &[(i32, i32)], sneak_zones: &mut Vec<(i32, i32)>, id: i64, dt: i32, out: &mut ServerUpdate) {
+pub fn move_creature(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, sneak_zones: &mut Vec<(i32, i32)>, id: i64, dt: i32, out: &mut ServerUpdate) {
     let dt_f = dt as f32;
     let dt_s = dt_f * 0.001f32;
     // The mount (`creature+0x11c0`) and the owner (`entity+0x188`) are looked up while
