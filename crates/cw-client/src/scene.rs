@@ -1260,7 +1260,7 @@ pub fn gather_scene_into(
             out.gui = gc.gui;
             let ctx = minimal_ctx(world, entities, states, projectiles, gc, models, d, dt_ms);
             out.map_compass = hud::map_compass(&ctx);
-            return (out, sounds);
+            return sounds;
         }
         cw_render::passes::FrameMode::World => {}
     }
