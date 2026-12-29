@@ -258,9 +258,15 @@ pub fn shadows(ctx: &SceneCtx) -> Vec<[FixedVertex; 4]> {
 /// [`shadows`] with the pose fields supplied (see [`PoseFx`]).
 pub fn shadows_with(ctx: &SceneCtx, pose_of: &dyn Fn(i64) -> PoseFx) -> Vec<[FixedVertex; 4]> {
     let mut out = Vec::new();
-    projectile_decals(ctx, &mut out);
-    creature_shadows(ctx, pose_of, &mut out);
+    shadows_with_into(ctx, pose_of, &mut out);
     out
+}
+
+/// Fill a reusable shadow buffer, keeping its allocation between frames.
+pub fn shadows_with_into(ctx: &SceneCtx, pose_of: &dyn Fn(i64) -> PoseFx, out: &mut Vec<[FixedVertex; 4]>) {
+    out.clear();
+    projectile_decals(ctx, out);
+    creature_shadows(ctx, pose_of, out);
 }
 
 // ---------------------------------------------------------------------------------------
@@ -291,15 +297,15 @@ fn argb(a: i32, rgb: [u8; 3]) -> u32 {
 /// One strip (`0x004b9e11..0x004b9f6f`, `0x004b9fa0..0x004ba0fe`): for `i` in 0..16, vertex
 /// `2i` = `base[i] - t` with alpha `trunc(k·50)` and colour `c1`, vertex `2i + 1` =
 /// `tip[i] - t` with alpha `trunc(k·tip_alpha)` and colour `c2` (`0x004121c0` is `a - b`).
-fn strip(base: &[[f32; 3]; 16], tip: &[[f32; 3]; 16], t: [f32; 3], tip_alpha: f32, c1: [u8; 3], c2: [u8; 3]) -> Vec<FixedVertex> {
-    let mut v = Vec::with_capacity(32);
+fn strip_into(v: &mut Vec<FixedVertex>, base: &[[f32; 3]; 16], tip: &[[f32; 3]; 16], t: [f32; 3], tip_alpha: f32, c1: [u8; 3], c2: [u8; 3]) {
+    v.clear();
+    v.reserve(32usize.saturating_sub(v.capacity()));
     for i in 0..16 {
         let k = ribbon_weight(i as i32);
         let sub = |p: [f32; 3]| [p[0] - t[0], p[1] - t[1], p[2] - t[2]];
         v.push(FixedVertex { position: sub(base[i]), color_argb: argb((k * 50.0) as i32, c1), uv: [0.0; 2] });
         v.push(FixedVertex { position: sub(tip[i]), color_argb: argb((k * tip_alpha) as i32, c2), uv: [0.0; 2] });
     }
-    v
 }
 
 /// `0x004b9993..0x004ba13e`: the weapon ribbons, each a triangle strip of 32 vertices (30
@@ -314,6 +320,16 @@ pub fn ribbons(ctx: &SceneCtx) -> Vec<Vec<FixedVertex>> {
 /// [`ribbons`] with the pose fields supplied (see [`PoseFx`]).
 pub fn ribbons_with(ctx: &SceneCtx, pose_of: &dyn Fn(i64) -> PoseFx) -> Vec<Vec<FixedVertex>> {
     let mut out = Vec::new();
+    ribbons_with_into(ctx, pose_of, &mut out);
+    out
+}
+
+/// Fill and reuse the per-ribbon vertex vectors. Each active ribbon is always 32 vertices.
+pub fn ribbons_with_into(ctx: &SceneCtx, pose_of: &dyn Fn(i64) -> PoseFx, out: &mut Vec<Vec<FixedVertex>>) {
+    for ribbon in out.iter_mut() {
+        ribbon.clear();
+    }
+    let mut ribbon_index = 0usize;
     let off = ctx.gc.camera.render_offset;
     for (&id, e) in ctx.entities {
         if 0.0 >= f32_at(e, HP) {
@@ -348,14 +364,18 @@ pub fn ribbons_with(ctx: &SceneCtx, pose_of: &dyn Fn(i64) -> PoseFx) -> Vec<Vec<
         let c2 = [255u8; 3];
         let pose = pose_of(id);
         // 0x004b9e11..0x004b9f6f: right weapon, base `pose+0x62c`, tip `pose+0x56c` (alpha 200).
-        out.push(strip(&pose.trails[1], &pose.trails[0], t, 200.0, c1, c2));
+        if ribbon_index == out.len() { out.push(Vec::with_capacity(32)); }
+        strip_into(&mut out[ribbon_index], &pose.trails[1], &pose.trails[0], t, 200.0, c1, c2);
+        ribbon_index += 1;
         // 0x004b9f71: left weapon when slot 6 holds a weapon: base `pose+0x7ac`, tip
         // `pose+0x6ec` (alpha 255).
         if equip(e, 6)[0] == 3 {
-            out.push(strip(&pose.trails[3], &pose.trails[2], t, 255.0, c1, c2));
+            if ribbon_index == out.len() { out.push(Vec::with_capacity(32)); }
+            strip_into(&mut out[ribbon_index], &pose.trails[3], &pose.trails[2], t, 255.0, c1, c2);
+            ribbon_index += 1;
         }
     }
-    out
+    out.truncate(ribbon_index);
 }
 
 /// `cw_sim::util::guard_haste`: the guard (`+0x1190`) and haste buff (type 0xc) the skill
