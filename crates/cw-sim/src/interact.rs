@@ -277,12 +277,13 @@ pub fn statics_pass_with_scratch(world: &mut World, entities: &mut BTreeMap<i64,
                     out.statics.push(static_record(zx, zy, k as i32, &s));
                 }
             }
-            let placed = s.clone();
+            let effect = crate::statics::StaticEffectInfo::from(&s);
             if let Some(z) = world.zone_mut(zx, zy) {
                 z.statics[k] = s;
             }
-            // 0x00533887: an open trap's periodic effect (statics.rs).
-            crate::statics::static_effect_with_scratch(world, entities, states, &placed, play_ms, dt, out, dirty, verbose, ids);
+            // 0x00533887: an open trap's periodic effect (statics.rs). Only the five scalar
+            // fields it reads are copied; the static's inventory is no longer cloned twice.
+            crate::statics::static_effect_snapshot_with_scratch(world, entities, states, &effect, play_ms, dt, out, dirty, verbose, ids);
         }
     }
 }
