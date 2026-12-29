@@ -317,7 +317,7 @@ pub fn static_effect(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
 /// the zones around players, the schedule (`spawn+0x10a0`, a villager's) moves the spawn to
 /// each entry whose time the time of day has reached (the last such entry wins), and the
 /// kill countdown `spawn+0x38` loses `dt`.
-pub fn spawn_schedules(world: &mut World, active: &BTreeSet<(i32, i32)>, dt: i32) {
+pub fn spawn_schedules(world: &mut World, active: &[(i32, i32)], dt: i32) {
     let tod = world.time_of_day;
     for &(zx, zy) in active {
         let Some(z) = world.zone_mut(zx, zy) else { continue };
@@ -767,7 +767,7 @@ pub fn dead_creatures(world: &mut World, entities: &mut BTreeMap<i64, EntityData
 /// creatures, in the original's order. `active` is the zone set around players. In the
 /// client's world (`world+0xb4`, 0x00533bab) all of it is skipped and only the pets' owners
 /// are refreshed ([`client_pet_owners`]).
-pub fn creature_pass(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, active: &BTreeSet<(i32, i32)>, dt: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool) {
+pub fn creature_pass(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, active: &[(i32, i32)], dt: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool) {
     if world.is_client {
         client_pet_owners(entities, states);
         if world.fix_pet_leveling {
