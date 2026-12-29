@@ -209,6 +209,12 @@ pub fn items_pass(world: &mut World, zx: i32, zy: i32, dt: i32, out: &mut Server
 #[allow(clippy::neg_cmp_op_on_partial_ord, clippy::too_many_arguments)] // `!(x > y)` also keeps a NaN seated, as the original's `comiss` does
 pub fn statics_pass(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, crate::combat::CreatureState>, active: &[(i32, i32)], dt: i32, play_ms: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool) {
     let players: Vec<[i64; 3]> = entities.values().filter(|e| e.0[0x50] == 0).map(pos_of).collect();
+    let mut ids = Vec::new();
+    statics_pass_with_scratch(world, entities, states, active, &players, dt, play_ms, out, dirty, verbose, &mut ids);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn statics_pass_with_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, crate::combat::CreatureState>, active: &[(i32, i32)], players: &[[i64; 3]], dt: i32, play_ms: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool, ids: &mut Vec<i64>) {
     for &(zx, zy) in active {
         items_pass(world, zx, zy, dt, out);
         let n = world.zone(zx, zy).map_or(0, |z| z.statics.len());
@@ -276,7 +282,7 @@ pub fn statics_pass(world: &mut World, entities: &mut BTreeMap<i64, EntityData>,
                 z.statics[k] = s;
             }
             // 0x00533887: an open trap's periodic effect (statics.rs).
-            crate::statics::static_effect(world, entities, states, &placed, play_ms, dt, out, dirty, verbose);
+            crate::statics::static_effect_with_scratch(world, entities, states, &placed, play_ms, dt, out, dirty, verbose, ids);
         }
     }
 }
