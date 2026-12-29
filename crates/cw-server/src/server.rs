@@ -268,6 +268,7 @@ pub struct TickCtx<'a> {
     pub projectiles: &'a mut Vec<cw_sim::projectile::Projectile>,
     pub entity_ids: &'a mut Vec<i64>,
     pub live_buffs: &'a mut Vec<cw_sim::combat::Buff>,
+    pub active_zones: &'a mut Vec<(i32, i32)>,
     /// `--verbose`: log spawns and the combat details.
     pub verbose: bool,
     /// Print the "Missions of region .. activated." line (the dedicated server's log).
@@ -295,7 +296,7 @@ pub fn world_tick(server: &Server, world: &mut World, entities: &mut BTreeMap<i6
     std::mem::swap(&mut world.rng, &mut rng);
     let mut scratch = server.tick_scratch.lock().unwrap();
     let TickScratch { entity_ids, live_buffs, active_zones } = &mut *scratch;
-    let mut ctx = TickCtx { clock: &mut clock, projectiles: &mut projectiles, entity_ids, live_buffs, verbose: server.verbose, log_regions: true, deferred_saves: None };
+    let mut ctx = TickCtx { clock: &mut clock, projectiles: &mut projectiles, entity_ids, live_buffs, active_zones, verbose: server.verbose, log_regions: true, deferred_saves: None };
     world_tick_with(&mut ctx, world, entities, states, dt, interacts, hits, passives, missions, out, &mut |_, _, _, _| {});
     std::mem::swap(&mut world.rng, &mut rng);
 }
