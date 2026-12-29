@@ -1267,14 +1267,15 @@ pub fn gather_scene(
     let mut effects = creatures::PassEffects::default();
     creatures::creature_pass_with(&ctx, &inputs, particles, rng, &mut out, &mut effects);
     // 0x004b7db6..0x004b8138: particles, double-sided.
-    out.creature_extras.extend(particles.draw(
+    particles.draw_into(
+        &mut out.creature_extras,
         &gc.camera,
         &planes,
         ctx.particle_range,
         ctx.world_material,
         &|b| cw_render::light::prop_light(cw_render::light::get_block(world, b[0], b[1], b[2])),
         models.particle_cube(),
-    ));
+    );
     // 0x004b8138..0x004b8bb9: projectiles, after the particles.
     creatures::projectile_pass(&ctx, particles, rng, &mut out);
     // 0x004b8bc7..0x004ba13e.
