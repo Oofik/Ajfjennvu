@@ -1307,7 +1307,7 @@ impl Executor {
                     let kind = if *subtract { PipelineKind::GuiSubtract } else { PipelineKind::Gui };
                     p.set_pipeline(self.gui_pipelines(samples_of(current)).get(kind));
                     p.set_bind_group(0, &groups.gui, &[*vs, *ps]);
-                    p.set_bind_group(1, &bg, &[]);
+                    p.set_bind_group(1, &*bg, &[]);
                     p.set_vertex_buffer(0, res.gui_vb.buffer.slice(..));
                     p.set_index_buffer(res.gui_ib.buffer.slice(..), wgpu::IndexFormat::Uint32);
                     p.draw_indexed(indices.clone(), *base_vertex, 0..1);
@@ -1337,7 +1337,7 @@ impl Executor {
                     });
                     p.set_pipeline(self.gui_pipelines(samples_of(current)).get(*kind));
                     p.set_bind_group(0, &groups.screen, &[*vs, *ps]);
-                    p.set_bind_group(1, &bg, &[]);
+                    p.set_bind_group(1, &*bg, &[]);
                     let stride = 48u64;
                     p.set_vertex_buffer(0, self.quad_stream.buffer.slice(u64::from(*first) * stride..u64::from(first + 6) * stride));
                     p.draw(0..6, 0..1);
