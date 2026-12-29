@@ -44,14 +44,16 @@ fn control_layout(width: f32, height: f32) -> ControlLayout {
     let attack_margin = attack_radius * 1.10;
     let attack = [
         (w * 0.78).clamp(attack_margin, w - attack_margin),
-        (h * 0.81).clamp(attack_margin, h - attack_margin),
+        // Raise the main button slightly so the left-side action arc remains fully on-screen
+        // in landscape orientation as well as portrait.
+        (h * 0.76).clamp(attack_margin, h - attack_margin),
     ];
-    // Five small actions form a shallow arc above the attack button, in order:
-    // dodge (middle mouse), quick-item/potion (Q), then skill keys 1, 2 and 3.
-    // A 4-radius arc keeps adjacent hit circles separate from one another and the attack.
-    let offsets = [-150.0f32, -120.0, -90.0, -60.0, -30.0].map(|degrees| {
+    // Five small actions follow the left half of the attack button, top to bottom:
+    // dodge (M3), potion (Q), then skill keys 1, 2 and 3. A 4.15-radius arc adds
+    // a small visible gap between neighbouring touch targets.
+    let offsets = [240.0f32, 210.0, 180.0, 150.0, 120.0].map(|degrees| {
         let angle = degrees.to_radians();
-        [angle.cos() * 4.0, angle.sin() * 4.0]
+        [angle.cos() * 4.15, angle.sin() * 4.15]
     });
     let action_margin = action_radius * 1.10;
     let actions = offsets.map(|[x, y]| [
@@ -272,11 +274,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         mesh.disc(l.stick[0], l.stick[1], l.stick_radius * 0.075, [1.0, 1.0, 1.0, 0.40], 20);
         self.knob_vertices = (knob_start, mesh.vertices.len());
 
-        // These are only translucent button backplates. The attack and skill artwork itself
-        // is the original icon texture already rendered by the game's GUI.
-        mesh.button(l.attack[0], l.attack[1], l.attack_radius);
-        for center in l.actions {
-            mesh.button(center[0], center[1], l.action_radius);
+        // White, translucent glass buttons with compact keyboard legends. The large
+        // target maps to the original left/right mouse attack actions; the five small targets
+        // map to dodge, potion and skill slots 1..3.
+        mesh.button(l.attack[0], l.attack[1], l.attack_radius, "M1/M2");
+        for (center, label) in l.actions.into_iter().zip(["M3", "Q", "1", "2", "3"]) {
+            mesh.button(center[0], center[1], l.action_radius, label);
         }
 
         self.vertices = mesh.vertices;
@@ -355,10 +358,63 @@ impl MeshBuilder {
         }
     }
 
-    fn button(&mut self, cx: f32, cy: f32, radius: f32) {
-        self.disc(cx, cy, radius, [0.025, 0.020, 0.017, 0.34], 48);
-        self.ring(cx, cy, radius, (radius * 0.045).max(2.0), [0.93, 0.65, 0.40, 0.93], 48);
-        self.ring(cx, cy, radius * 0.82, (radius * 0.014).max(1.0), [0.76, 0.54, 0.37, 0.44], 48);
+    fn rect(&mut self, x: f32, y: f32, width: f32, height: f32, color: [f32; 4]) {
+        let a = [x, y];
+        let b = [x + width, y];
+        let c = [x + width, y + height];
+        let d = [x, y + height];
+        self.triangle(a, b, c, color);
+        self.triangle(a, c, d, color);
+    }
+
+    fn glyph_rows(ch: char) -> [u8; 7] {
+        match ch {
+            'M' => [17, 27, 21, 21, 17, 17, 17],
+            'Q' => [14, 17, 17, 17, 21, 18, 13],
+            '3' => [30, 1, 1, 14, 1, 1, 30],
+            '2' => [14, 17, 1, 2, 4, 8, 31],
+            '1' => [4, 12, 4, 4, 4, 4, 14],
+            '/' => [1, 2, 2, 4, 8, 8, 16],
+            _ => [0; 7],
+        }
+    }
+
+    fn pixel_text(&mut self, cx: f32, cy: f32, radius: f32, text: &str) {
+        let chars: Vec<char> = text.chars().collect();
+        if chars.is_empty() {
+            return;
+        }
+        let units = chars.len() * 5 + chars.len().saturating_sub(1);
+        let scale = (radius * 1.60 / units as f32).min(radius * 0.10).max(1.0);
+        let text_width = units as f32 * scale;
+        let text_height = 7.0 * scale;
+        let left = cx - text_width * 0.5;
+        let top = cy - text_height * 0.5;
+        let shadow = [0.0, 0.0, 0.0, 0.52];
+        let white = [1.0, 1.0, 1.0, 0.97];
+
+        for (index, ch) in chars.into_iter().enumerate() {
+            let rows = Self::glyph_rows(ch);
+            for (row, bits) in rows.into_iter().enumerate() {
+                for col in 0..5 {
+                    if bits & (1 << (4 - col)) == 0 {
+                        continue;
+                    }
+                    let x = left + (index * 6 + col) as f32 * scale;
+                    let y = top + row as f32 * scale;
+                    let pixel = scale * 0.84;
+                    self.rect(x + 0.8, y + 1.0, pixel, pixel, shadow);
+                    self.rect(x, y, pixel, pixel, white);
+                }
+            }
+        }
+    }
+
+    fn button(&mut self, cx: f32, cy: f32, radius: f32, label: &str) {
+        self.disc(cx, cy, radius, [1.0, 1.0, 1.0, 0.085], 48);
+        self.ring(cx, cy, radius, (radius * 0.045).max(2.0), [1.0, 1.0, 1.0, 0.70], 48);
+        self.ring(cx, cy, radius * 0.82, (radius * 0.014).max(1.0), [1.0, 1.0, 1.0, 0.30], 48);
+        self.pixel_text(cx, cy, radius, label);
     }
 
 }
@@ -470,6 +526,28 @@ mod tests {
                 Some(TouchButton::Skill3),
             ]
         );
+    }
+
+    #[test]
+    fn mobile_actions_form_a_spaced_left_half_arc_in_both_orientations() {
+        for (width, height) in [(1800.0, 800.0), (1080.0, 2340.0), (2400.0, 1080.0)] {
+            let layout = control_layout(width, height);
+            for action in layout.actions {
+                assert!(action[0] < layout.attack[0], "action should be left of attack: {action:?}");
+                assert!(action[0] - layout.action_radius >= 0.0);
+                assert!(action[1] - layout.action_radius >= 0.0);
+                assert!(action[1] + layout.action_radius <= height);
+            }
+            for pair in layout.actions.windows(2) {
+                let dx = pair[1][0] - pair[0][0];
+                let dy = pair[1][1] - pair[0][1];
+                let separation = (dx * dx + dy * dy).sqrt();
+                assert!(
+                    separation > layout.action_radius * 2.0,
+                    "adjacent action buttons need a visible gap"
+                );
+            }
+        }
     }
 
     #[test]
