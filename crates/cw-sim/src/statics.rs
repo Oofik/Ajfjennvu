@@ -216,8 +216,9 @@ fn delete_creature(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, 
 
 /// The ids of the players (hostile type 0) in creature-map order: the list the tick builds at
 /// 0x00532809 (`[ebp-0x2bd4]`).
-fn player_ids(entities: &BTreeMap<i64, EntityData>) -> Vec<i64> {
-    entities.iter().filter(|(_, e)| e.0[0x50] == 0).map(|(k, _)| *k).collect()
+fn player_ids_into(entities: &BTreeMap<i64, EntityData>, out: &mut Vec<i64>) {
+    out.clear();
+    out.extend(entities.iter().filter(|(_, e)| e.0[0x50] == 0).map(|(k, _)| *k));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -348,10 +349,16 @@ fn update_spawn(s: &mut Spawn, tod: i32, dt: i32) {
 /// (`entity+0x1b0`). A deleted creature leaves every creature's threat map first (the scan
 /// sees those removals); the deletions follow the scan.
 pub fn despawn(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>) {
-    let players: Vec<[i64; 3]> = player_ids(entities).iter().map(|k| pos_at(&entities[k].0)).collect();
+    let mut ids = Vec::new();
     let mut gone = Vec::new();
-    let ids: Vec<i64> = entities.keys().copied().collect();
-    for id in ids {
+    despawn_with_scratch(world, entities, states, &mut ids, &mut gone);
+}
+
+pub fn despawn_with_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, ids: &mut Vec<i64>, gone: &mut Vec<i64>) {
+    ids.clear();
+    ids.extend(entities.keys().copied());
+    gone.clear();
+    for id in ids.iter().copied() {
         let o = &entities[&id];
         let h = o.0[0x50];
         if h == 0 || h == 5 {
@@ -380,12 +387,18 @@ pub fn despawn(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, stat
         if kept {
             continue;
         }
-        // 0x00533f56: the nearest player, starting from -1.
+        // 0x00533f56: the nearest player, starting from -1. Use the tick's cached player
+        // list; the map scan is only a fallback for direct standalone calls.
         let mut min = -1.0f32;
-        for p in &players {
-            let d = dist_sq(pos, *p);
-            if 0.0f32 > min || min > d {
-                min = d;
+        if world.players.is_empty() {
+            for p in entities.values().filter(|e| e.0[0x50] == 0) {
+                let d = dist_sq(pos, pos_at(&p.0));
+                if 0.0f32 > min || min > d { min = d; }
+            }
+        } else {
+            for p in &world.players {
+                let d = dist_sq(pos, p.pos);
+                if 0.0f32 > min || min > d { min = d; }
             }
         }
         let r = states.get(&id).map_or(200.0, |s| s.extra.spawn_radius) + 20.0f32;
@@ -398,7 +411,7 @@ pub fn despawn(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, stat
         }
     }
     // 0x00534136
-    for id in gone {
+    for id in gone.iter().copied() {
         delete_creature(world, entities, states, id);
     }
 }
@@ -461,11 +474,17 @@ fn dress_pet(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states
 /// lowest id, and below 0) becomes the pet. Without a pet item the pet is dropped (its HP 0)
 /// unless it carries a type-7 buff (being fed).
 pub fn player_pets(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>) {
+    let mut ids = Vec::new();
+    player_pets_with_scratch(world, entities, states, &mut ids);
+}
+
+pub fn player_pets_with_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, ids: &mut Vec<i64>) {
     // 0x005341df: `sub_419f80(world+0x94)` is `world+0xa4 == 0`.
     if !world.has_name {
         return;
     }
-    for pid in player_ids(entities) {
+    player_ids_into(entities, ids);
+    for pid in ids.iter().copied() {
         let Some(p) = entities.get(&pid) else { continue };
         let item: [u8; 0x118] = p.0[PET_SLOT..PET_SLOT + 0x118].try_into().expect("pet item record");
         let skill0 = i32_at(&p.0, 0x1128);
@@ -536,8 +555,14 @@ pub fn player_pets(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, 
 /// (`creature+0x11c8`) exists, the item takes the pet's level (the i16 at item+0x10) and XP
 /// (item+4).
 pub fn orphan_pets(world: &World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>) {
-    let ids: Vec<i64> = entities.keys().copied().collect();
-    for id in ids {
+    let mut ids = Vec::new();
+    orphan_pets_with_scratch(world, entities, states, &mut ids);
+}
+
+pub fn orphan_pets_with_scratch(world: &World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, ids: &mut Vec<i64>) {
+    ids.clear();
+    ids.extend(entities.keys().copied());
+    for id in ids.iter().copied() {
         // 0x00534818: `findEntity(o+0x11c8)`, then `o == world+0xb8 && pet`.
         let pet_id = states.get(&id).map_or(0, |s| s.pet);
         if world.local_player == Some(id)
@@ -710,9 +735,16 @@ fn compute_lighting(world: &mut World, x0: i32, y0: i32, x1: i32, y1: i32, margi
 /// HP, no last target and no threat (the owner's hit map clears); any other dead creature is
 /// deleted after 1 s, leaving every creature's threat and hit maps first.
 pub fn dead_creatures(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, dt: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool) {
+    let mut ids = Vec::new();
     let mut gone = Vec::new();
-    let ids: Vec<i64> = entities.keys().copied().collect();
-    for id in ids {
+    dead_creatures_with_scratch(world, entities, states, dt, out, dirty, verbose, &mut ids, &mut gone);
+}
+
+pub fn dead_creatures_with_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, dt: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool, ids: &mut Vec<i64>, gone: &mut Vec<i64>) {
+    ids.clear();
+    ids.extend(entities.keys().copied());
+    gone.clear();
+    for id in ids.iter().copied() {
         let Some(o) = entities.get(&id) else { continue };
         // 0x00534974: comiss 0, hp; jb skips a living one (and NaN).
         if !(0.0f32 >= f32_at(&o.0, 0x15c)) {
@@ -757,7 +789,7 @@ pub fn dead_creatures(world: &mut World, entities: &mut BTreeMap<i64, EntityData
         }
     }
     // 0x0053542f
-    for id in gone {
+    for id in gone.iter().copied() {
         delete_creature(world, entities, states, id);
     }
 }
@@ -768,6 +800,12 @@ pub fn dead_creatures(world: &mut World, entities: &mut BTreeMap<i64, EntityData
 /// client's world (`world+0xb4`, 0x00533bab) all of it is skipped and only the pets' owners
 /// are refreshed ([`client_pet_owners`]).
 pub fn creature_pass(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, active: &[(i32, i32)], dt: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool) {
+    let mut ids = Vec::new();
+    let mut gone = Vec::new();
+    creature_pass_with_scratch(world, entities, states, active, dt, out, dirty, verbose, &mut ids, &mut gone);
+}
+
+pub fn creature_pass_with_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, active: &[(i32, i32)], dt: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool, ids: &mut Vec<i64>, gone: &mut Vec<i64>) {
     if world.is_client {
         client_pet_owners(entities, states);
         if world.fix_pet_leveling {
@@ -776,10 +814,10 @@ pub fn creature_pass(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
         return;
     }
     spawn_schedules(world, active, dt);
-    despawn(world, entities, states);
-    player_pets(world, entities, states);
-    orphan_pets(world, entities, states);
-    dead_creatures(world, entities, states, dt, out, dirty, verbose);
+    despawn_with_scratch(world, entities, states, ids, gone);
+    player_pets_with_scratch(world, entities, states, ids);
+    orphan_pets_with_scratch(world, entities, states, ids);
+    dead_creatures_with_scratch(world, entities, states, dt, out, dirty, verbose, ids, gone);
     // 0x005354d9..0x00535702: airships (`world+0xc`) with no player within 512 blocks are
     // deleted: not ported (no airships).
 }
