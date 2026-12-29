@@ -17,7 +17,7 @@
 //! | `AdaptionWidget` 0x0040f8f0 | [`super::adaption::AdaptionFrame::texts`] |
 //! | `VoxelWidget` 0x00588500 | [`super::voxel::VoxelFrame::texts`] |
 //! | `CharacterStyleWidget` 0x00428e40 | [`super::character_style::StyleRow`]s and "Hair color" |
-//! | `OptionsWidget` 0x004d0230 | [`super::options_menu::ROWS`] and the values |
+//! | `OptionsWidget` 0x004d0230 | [`crate::ui::options_menu::ROWS`] and the values |
 //! | `SkillWidget` 0x004dd810 | [`super::skill_panel::widget_texts`] |
 //!
 //! Not drawn here: the item models of the inventories and the panels' item icons
@@ -201,7 +201,7 @@ pub fn widget_texts(ui: &GameUi, game: &GameView, out: &FrameOutput, texts: &mut
     if let (Some(values), Some(w)) = (&out.option_values, ui.m.options) {
         let lw = gui.local_size(w).x;
         let mut v = Vec::new();
-        for (i, (label, _)) in super::options_menu::ROWS.iter().enumerate() {
+        for (i, (label, _)) in crate::ui::options_menu::ROWS.iter().enumerate() {
             let y = 27.0 + 30.0 * i as f32;
             v.extend(two_pass(gui, w, label, Vec2::new(15.0, y), 12.0, 3.0, WHITE, 0));
             v.extend(two_pass(gui, w, &values[i], Vec2::new((lw - 250.0) * 0.5 + 240.0, y), 12.0, 3.0, WHITE, 1));
@@ -347,8 +347,8 @@ mod tests {
         widget_texts(&ui, &game, &out, &mut t);
         let o = &t[&ui.m.options.unwrap()];
         // Each configured row emits a label and value, with fill and stroke passes.
-        assert_eq!(o.len(), super::options_menu::ROWS.len() * 4);
-        assert_eq!(String::from_utf16_lossy(&o[0].text), super::options_menu::ROWS[0].0);
+        assert_eq!(o.len(), crate::ui::options_menu::ROWS.len() * 4);
+        assert_eq!(String::from_utf16_lossy(&o[0].text), crate::ui::options_menu::ROWS[0].0);
         assert_eq!(o[0].origin, Vec2::new(15.0, 27.0));
         assert_eq!(o[0].style.stroke_radius, 3.0);
         assert_eq!(o[1].style.stroke_radius, 0.0);
