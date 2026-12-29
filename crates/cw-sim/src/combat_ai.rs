@@ -1597,9 +1597,11 @@ pub fn creature_attack(world: &mut World, entities: &mut BTreeMap<i64, EntityDat
                 // 0x004d0732: spirit effects: damage, life, make-blue and speed-up.
                 let k = 0.1f32 / items.len() as f32;
                 let mut heal = 0.0f32;
+                // Weapon item records are immutable during this attack. Read them from
+                // the attacker snapshot instead of cloning its multi-kilobyte entity for
+                // every struck hand.
                 for o in &items {
-                    let a_now = entities[&aid].clone();
-                    let it = &a_now.0[*o..*o + 0x118];
+                    let it = &a.0[*o..*o + 0x118];
                     for j in 0..i32_at(it, 0x114).max(0) as usize {
                         let kind = it[0x17 + j * 8];
                         let lv = i32_at(it, 0x18 + j * 8) as f32;
