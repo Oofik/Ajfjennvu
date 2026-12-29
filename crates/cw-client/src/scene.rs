@@ -1298,8 +1298,9 @@ pub fn gather_scene_into(
     // 0x004ac4c7..0x004ad434.
     chunk_walk_into(gc, d, dt_ms, rng, &mut out.sound_cues, &mut out.lights);
     match gc.mode {
-        // 0x004ad43a..0x004ad67f: the loading screen draws the GUI only.
-        cw_render::passes::FrameMode::GuiOnly => {
+        // Android always gathers the 3D world, even if a stale wait state reaches this layer.
+        // Desktop retains the original GUI-only loading screen.
+        cw_render::passes::FrameMode::GuiOnly if !cfg!(target_os = "android") => {
             out.gui = gc.gui;
             return;
         }
@@ -1310,7 +1311,7 @@ pub fn gather_scene_into(
             out.map_compass = hud::map_compass(&ctx);
             return;
         }
-        cw_render::passes::FrameMode::World => {}
+        cw_render::passes::FrameMode::GuiOnly | cw_render::passes::FrameMode::World => {}
     }
     // 0x004ae27e..0x004ae370.
     gc.gui.apply();
