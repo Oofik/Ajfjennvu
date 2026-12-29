@@ -752,7 +752,8 @@ impl Default for FrameCommands {
     }
 }
 
-impl FrameCommands {    /// The kinds of the passes, in order.
+impl FrameCommands {
+    /// The kinds of the passes, in order.
     pub fn pass_kinds(&self) -> Vec<PassKind> {
         self.passes.iter().map(|p| p.kind).collect()
     }
