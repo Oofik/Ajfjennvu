@@ -2780,7 +2780,7 @@ impl Controller {
     /// `GC+0x1d8/+0x1e0`.
     fn pose_creatures_into(&mut self, entities: &BTreeMap<i64, EntityData>, states: &BTreeMap<i64, CreatureState>, order: &[i64], body_materials: &BTreeMap<i64, [f32; 4]>, extras: &mut Vec<ModelDraw>, out: &mut Vec<CreatureInput>) {
         let reusable_len = out.len();
-        out.reserve(body_materials.len().saturating_sub(out.capacity()));
+        out.reserve(body_materials.len().saturating_sub(out.len()));
         let mut cursor = 0usize;
         for &id in order {
             // The creature pass inserts a material only after HP, frustum/range and white-clear
