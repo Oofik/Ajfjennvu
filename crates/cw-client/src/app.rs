@@ -921,10 +921,16 @@ impl ApplicationHandler for App {
         if self.window.is_some() {
             return;
         }
-        // The Java NativeActivity starts the system picker from onCreate when data is missing.
-        // Keep the native event loop responsive while the picker/import worker completes.
+        // Java launches the first-run picker from NativeActivity::onPostResume. Keep
+        // pumping lifecycle events while its ZIP import worker completes; print the exact
+        // native path here so path mismatches do not look like a renderer freeze.
         #[cfg(target_os = "android")]
         if !crate::android::game_data_installed(std::path::Path::new("game")) {
+            eprintln!(
+                "cw-client Android: waiting for game data; cwd={:?}, expected={:?}",
+                std::env::current_dir().ok(),
+                std::path::Path::new("game").canonicalize().unwrap_or_else(|_| std::path::PathBuf::from("game"))
+            );
             self.android_import_started = true;
             el.set_control_flow(ControlFlow::WaitUntil(
                 Instant::now() + Duration::from_millis(250),
@@ -978,7 +984,10 @@ impl ApplicationHandler for App {
         let screen = monitor.as_ref().map_or((size.width, size.height), |m| (m.size().width, m.size().height));
         let screen = logical_size(screen.0, screen.1, monitor_scale);
         let screen = [screen.0, screen.1];
-        let mut c = Controller::new(default_game_dir(), screen, modes, self.args.server_flag, self.args.server_address.clone());
+        let game_dir = default_game_dir();
+        #[cfg(target_os = "android")]
+        eprintln!("cw-client Android: starting controller from {}", game_dir.display());
+        let mut c = Controller::new(game_dir, screen, modes, self.args.server_flag, self.args.server_address.clone());
         c.on_resize(size.width as i32, size.height as i32);
         if let Some((seed, name)) = self.args.start_world.clone() {
             // What the menu flow does on "Select": the screens hidden, the world started.
