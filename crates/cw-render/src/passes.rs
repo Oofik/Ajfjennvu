@@ -1403,6 +1403,7 @@ pub fn item_model_matrices(screen: [i32; 2], pos: [f32; 2], rotation: [f32; 3], 
 /// Tracks the device state as the original sets it and records draws with snapshots.
 struct Builder {
     out: FrameCommands,
+    pass_cursor: usize,
     state: PipelineState,
     uniforms: CubeUniforms,
     uniforms_dirty: bool,
@@ -1412,14 +1413,22 @@ struct Builder {
 
 impl Builder {
     fn new(uniforms: CubeUniforms) -> Builder {
+        Self::with_output(uniforms, FrameCommands::default())
+    }
+
+    /// Rebuild a frame while retaining the previous frame's pass and draw allocations.
+    fn with_output(uniforms: CubeUniforms, mut out: FrameCommands) -> Builder {
+        out.uniforms.clear();
+        out.light_sets.clear();
+        out.light_sets.push(LightSet::default());
+        out.frustum_planes = None;
+        out.projection = None;
+        for pass in &mut out.passes {
+            pass.draws.clear();
+        }
         Builder {
-            out: FrameCommands {
-                passes: Vec::new(),
-                uniforms: Vec::new(),
-                light_sets: vec![LightSet::default()],
-                frustum_planes: None,
-                projection: None,
-            },
+            out,
+            pass_cursor: 0,
             // The state the previous frame's GUI (`beginFrame 0x00688b60`) and HUD models
             // (`0x00476660`: ZENABLE 1, ZFUNC LESS) leave; `render` never resets blending.
             state: PipelineState {
@@ -1445,14 +1454,30 @@ impl Builder {
     }
 
     fn begin(&mut self, kind: PassKind, range: (u32, u32), clear: Option<Clear>) {
-        self.out.passes.push(Pass {
-            kind,
-            range,
-            target: RenderTarget::Backbuffer,
-            clear,
-            state: self.state,
-            draws: Vec::new(),
-        });
+        if self.pass_cursor < self.out.passes.len() {
+            let pass = &mut self.out.passes[self.pass_cursor];
+            pass.kind = kind;
+            pass.range = range;
+            pass.target = RenderTarget::Backbuffer;
+            pass.clear = clear;
+            pass.state = self.state;
+            pass.draws.clear();
+        } else {
+            self.out.passes.push(Pass {
+                kind,
+                range,
+                target: RenderTarget::Backbuffer,
+                clear,
+                state: self.state,
+                draws: Vec::new(),
+            });
+        }
+        self.pass_cursor += 1;
+    }
+
+    fn finish(mut self) -> FrameCommands {
+        self.out.passes.truncate(self.pass_cursor);
+        self.out
     }
 
     /// Change state; if the current pass has no draws yet its start state follows.
@@ -1942,6 +1967,11 @@ pub fn afterimages(velocity: [f32; 3]) -> [([f32; 3], f32); 5] {
 
 /// Build the frame. See the module documentation for the map to the original.
 pub fn build_frame(inputs: &RenderInputs) -> FrameCommands {
+    build_frame_with_output(inputs, FrameCommands::default())
+}
+
+/// Build into reusable frame storage. Pass draw vectors retain their capacities between frames.
+pub fn build_frame_with_output(inputs: &RenderInputs, output: FrameCommands) -> FrameCommands {
     let underwater = is_underwater(inputs);
     let d = daylight(inputs.time_of_day_ms);
     let cam = &inputs.camera;
@@ -1952,7 +1982,7 @@ pub fn build_frame(inputs: &RenderInputs) -> FrameCommands {
         underwater,
     );
     let proj = projection(inputs.screen, cam.narrow_fov);
-    let mut b = Builder::new(frame_uniforms(inputs, &sky, proj));
+    let mut b = Builder::with_output(frame_uniforms(inputs, &sky, proj), output);
 
     // 0x004ac312..0x004ac392: clear, ZENABLE=1, ZFUNC=LESSEQUAL, BeginScene.
     let clear_color = if inputs.white_clear { 0xffff_ffff } else { CLEAR_COLOR };
@@ -1968,7 +1998,7 @@ pub fn build_frame(inputs: &RenderInputs) -> FrameCommands {
 
     if inputs.mode == FrameMode::GuiOnly {
         build_gui_only(&mut b, inputs);
-        return b.out;
+        return b.finish();
     }
 
     // 0x004ac4c7..0x004ad434: the scene gatherer already culled and sorted this frame's
@@ -2373,7 +2403,7 @@ pub fn build_frame(inputs: &RenderInputs) -> FrameCommands {
             b.hud_model(inputs.screen, h);
         }
     }
-    b.out
+    b.finish()
 }
 
 /// The least pitch the map screen draws at: a lower camera pitch draws as this.
