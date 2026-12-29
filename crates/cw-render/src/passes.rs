@@ -986,6 +986,18 @@ pub fn sphere_visible(
     planes.iter().all(|p| !(0.0 > p[0] * x + p[1] * y + p[2] * z + p[3] + margin))
 }
 
+/// Horizontal-distance part of the box test, without frustum-plane rejection.
+/// Android uses this while streaming terrain: the GPU projection still clips off-screen
+/// geometry, so stale CPU frustum planes must not be able to hide every nearby chunk.
+pub fn box_within_horizontal_distance(camera: &CameraInputs, min: [i64; 3], max: [i64; 3], max_distance: f32) -> bool {
+    let cx = (min[0] + max[0]) * 32768 / FIXED_ONE;
+    let cy = (min[1] + max[1]) * 32768 / FIXED_ONE;
+    let dx = camera.position[0] - cx;
+    let dy = camera.position[1] - cy;
+    let d2 = dx.wrapping_mul(dx) / FIXED_ONE + dy.wrapping_mul(dy) / FIXED_ONE;
+    d2 <= ftol(max_distance * max_distance * 65536.0)
+}
+
 /// `0x0047f3c0`: box visibility. The horizontal distance from the camera to the box centre
 /// `(min + max) / 2` must be at most `max_distance`, and the box's positive vertex (per
 /// plane: max where the normal component is positive, else min) must be inside all six
