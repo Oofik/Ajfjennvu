@@ -115,8 +115,6 @@ fn registers(m: &D3dMatrix) -> [[f32; 4]; 4] {
     [c(0), c(1), c(2), c(3)]
 }
 
-/// Expand a primitive to a triangle list (wgpu has no fans; strips are expanded too so every
-/// immediate draw shares one pipeline topology). Strips alternate the winding back.
 /// Visit triangle-list vertex indices directly, avoiding a temporary index Vec per immediate draw.
 #[inline]
 fn for_each_triangle_index(topology: Topology, n: usize, mut emit: impl FnMut(usize)) {
@@ -139,6 +137,8 @@ fn for_each_triangle_index(topology: Topology, n: usize, mut emit: impl FnMut(us
     }
 }
 
+/// Expand a primitive to a triangle list (wgpu has no fans; strips are expanded too so every
+/// immediate draw shares one pipeline topology). Strips alternate the winding back.
 pub fn triangle_list_indices(topology: Topology, n: usize) -> Vec<usize> {
     let mut out = Vec::new();
     if n < 3 {
