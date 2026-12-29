@@ -259,6 +259,8 @@ pub struct TickScratch {
     pub entity_ids: Vec<i64>,
     /// Sorted, deduplicated player-neighbour zones reused across ticks.
     pub active_zones: Vec<(i32, i32)>,
+    /// Per-sneaking-creature loaded player zones, refreshed at that creature's movement step.
+    pub sneak_zones: Vec<(i32, i32)>,
     /// Cached player positions for static proximity checks during this tick.
     pub player_positions: Vec<[i64; 3]>,
     /// IDs deleted by the static/creature pass, reusing its deletion scratch.
@@ -277,6 +279,7 @@ pub struct TickCtx<'a> {
     pub entity_ids: &'a mut Vec<i64>,
     pub live_buffs: &'a mut Vec<cw_sim::combat::Buff>,
     pub active_zones: &'a mut Vec<(i32, i32)>,
+    pub sneak_zones: &'a mut Vec<(i32, i32)>,
     pub player_positions: &'a mut Vec<[i64; 3]>,
     pub gone_ids: &'a mut Vec<i64>,
     pub target_ids: &'a mut Vec<i64>,
@@ -307,8 +310,8 @@ pub fn world_tick(server: &Server, world: &mut World, entities: &mut BTreeMap<i6
     let mut rng = server.tick_rng.lock().unwrap();
     std::mem::swap(&mut world.rng, &mut rng);
     let mut scratch = server.tick_scratch.lock().unwrap();
-    let TickScratch { entity_ids, live_buffs, active_zones, player_positions, gone_ids, target_ids, interactions: interaction_scratch } = &mut *scratch;
-    let mut ctx = TickCtx { clock: &mut clock, projectiles: &mut projectiles, entity_ids, live_buffs, active_zones, player_positions, gone_ids, target_ids, interactions: interaction_scratch, verbose: server.verbose, log_regions: true, deferred_saves: None };
+    let TickScratch { entity_ids, live_buffs, active_zones, sneak_zones, player_positions, gone_ids, target_ids, interactions: interaction_scratch } = &mut *scratch;
+    let mut ctx = TickCtx { clock: &mut clock, projectiles: &mut projectiles, entity_ids, live_buffs, active_zones, sneak_zones, player_positions, gone_ids, target_ids, interactions: interaction_scratch, verbose: server.verbose, log_regions: true, deferred_saves: None };
     world_tick_with(&mut ctx, world, entities, states, dt, interacts, hits, passives, missions, out, &mut |_, _, _, _| {});
     std::mem::swap(&mut world.rng, &mut rng);
 }
@@ -438,7 +441,7 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
             continue;
         }
         if update_creature_with_scratch(world, entities, states, ctx.projectiles, &mut dirty, id, dt, out, ctx.live_buffs) {
-            move_creature(world, entities, states, ctx.active_zones, id, dt, out);
+            move_creature(world, entities, states, ctx.active_zones, ctx.sneak_zones, id, dt, out);
         }
         hook(world, entities, states, id);
         // Pets the mode machine summoned (0x0053b568) join the world's creature set.
