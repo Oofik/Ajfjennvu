@@ -17,10 +17,11 @@ struct Vertex {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TouchButton {
     Attack,
+    Dodge,
+    Potion,
     Skill1,
     Skill2,
     Skill3,
-    Potion,
 }
 
 #[derive(Clone, Copy)]
@@ -29,7 +30,7 @@ struct ControlLayout {
     stick_radius: f32,
     attack: [f32; 2],
     attack_radius: f32,
-    actions: [[f32; 2]; 4],
+    actions: [[f32; 2]; 5],
     action_radius: f32,
 }
 
@@ -45,12 +46,15 @@ fn control_layout(width: f32, height: f32) -> ControlLayout {
         (w * 0.83).clamp(attack_margin, w - attack_margin),
         (h * 0.81).clamp(attack_margin, h - attack_margin),
     ];
+    // Five small actions form a shallow arc above the attack button, in order:
+    // dodge (middle mouse), quick-item/potion (Q), then skill keys 1, 2 and 3.
+    // A 3.25-radius arc keeps adjacent hit circles separate from one another and the attack.
     let offsets = [
-        [-2.80, -1.70],
-        [-1.00, -3.00],
-        [1.00, -3.00],
-        [2.80, -1.70],
-    ];
+        205.0f32, 167.0, 129.0, 91.0, 53.0,
+    ].map(|degrees| {
+        let angle = degrees.to_radians();
+        [angle.cos() * 3.25, -angle.sin() * 3.25]
+    });
     let action_margin = action_radius * 1.10;
     let actions = offsets.map(|[x, y]| [
         (attack[0] + x * action_radius).clamp(action_margin, w - action_margin),
@@ -77,10 +81,11 @@ pub fn touch_button_at(x: f64, y: f64, width: f64, height: f64) -> Option<TouchB
     for (index, center) in l.actions.iter().enumerate() {
         if near(*center, l.action_radius) {
             return Some(match index {
-                0 => TouchButton::Skill1,
-                1 => TouchButton::Skill2,
-                2 => TouchButton::Skill3,
-                _ => TouchButton::Potion,
+                0 => TouchButton::Dodge,
+                1 => TouchButton::Potion,
+                2 => TouchButton::Skill1,
+                3 => TouchButton::Skill2,
+                _ => TouchButton::Skill3,
             });
         }
     }
@@ -98,8 +103,8 @@ fn place_scaled(gui: &mut cw_ui::widget::Gui, node: usize, center: [f32; 2], sca
     gui.nodes[node].visible = true;
 }
 
-/// Reposition the already-loaded quick-slot nodes, preserving their data3.db skill textures.
-/// Slot 0/1 are the tap/hold attack icons; slots 2/3/4 and the Q item node are the four actions.
+/// Reposition the already-loaded quick-slot nodes, preserving their original data3.db textures.
+/// Slot 0/1 are M1/M2; the five small targets are Dodge, Q/potion, and skill keys 1/2/3.
 pub fn layout_game_ui(ui: &mut crate::ui::GameUi, screen: [f32; 2]) {
     let l = control_layout(screen[0], screen[1]);
     let slots = [
@@ -118,9 +123,13 @@ pub fn layout_game_ui(ui: &mut crate::ui::GameUi, screen: [f32; 2]) {
     if let Some(n) = slots[1] {
         place_scaled(gui, n, [l.attack[0] + l.action_radius * 0.34, l.attack[1]], 0.86);
     }
-    for (index, slot_index) in [2usize, 3, 4, 6].into_iter().enumerate() {
+    if let Some(n) = ui.m.mobile_dodge_button {
+        place_scaled(gui, n, l.actions[0], 0.80);
+    }
+    // Potion (quick item Q), then the original skill-bar icons for keys 1, 2 and 3.
+    for (index, slot_index) in [6usize, 2, 3, 4].into_iter().enumerate() {
         if let Some(n) = slots[slot_index] {
-            place_scaled(gui, n, l.actions[index], 0.82);
+            place_scaled(gui, n, l.actions[index + 1], 0.80);
         }
     }
     if let Some(n) = slots[5] {
@@ -251,12 +260,14 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             vertices,
         };
 
-        // Left virtual joystick. Its outer ring is static; only the knob vertices move.
-        mesh.button(l.stick[0], l.stick[1], l.stick_radius);
+        // Left virtual joystick: white, translucent outer glass and a softly outlined knob.
+        // The knob is the only geometry moved by touch; its alpha leaves the world visible.
+        mesh.disc(l.stick[0], l.stick[1], l.stick_radius, [1.0, 1.0, 1.0, 0.075], 64);
+        mesh.ring(l.stick[0], l.stick[1], l.stick_radius, (l.stick_radius * 0.035).max(1.5), [1.0, 1.0, 1.0, 0.50], 64);
         let knob_start = mesh.vertices.len();
-        mesh.disc(l.stick[0], l.stick[1], l.stick_radius * 0.34, [0.26, 0.18, 0.12, 0.76], 32);
-        mesh.ring(l.stick[0], l.stick[1], l.stick_radius * 0.34, 2.2, [0.96, 0.70, 0.43, 0.92], 32);
-        mesh.disc(l.stick[0], l.stick[1], l.stick_radius * 0.075, [1.0, 0.83, 0.62, 0.72], 20);
+        mesh.disc(l.stick[0], l.stick[1], l.stick_radius * 0.34, [1.0, 1.0, 1.0, 0.16], 32);
+        mesh.ring(l.stick[0], l.stick[1], l.stick_radius * 0.34, 2.2, [1.0, 1.0, 1.0, 0.72], 32);
+        mesh.disc(l.stick[0], l.stick[1], l.stick_radius * 0.075, [1.0, 1.0, 1.0, 0.40], 20);
         self.knob_vertices = (knob_start, mesh.vertices.len());
 
         // These are only translucent button backplates. The attack and skill artwork itself
