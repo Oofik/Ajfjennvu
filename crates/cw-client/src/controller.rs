@@ -213,9 +213,6 @@ pub trait FrameSink {
     /// Mobile touch controls drawn over the game scene, when gameplay is active.
     fn set_mobile_hud(&mut self, _visible: bool, _stick: [i32; 2]) {}
 
-    /// Mobile quality: 0/1 High, 2 Medium, 3 Low, 4 Very Low.
-    #[cfg(target_os = "android")]
-    fn set_mobile_quality(&mut self, _quality: i32) {}
 
     /// Read the next presented frame back (the port's `--shot-at`; nothing by default).
     fn request_capture(&mut self) {}
@@ -523,16 +520,10 @@ impl Controller {
         options.load(game_dir.join(OPTIONS_FILE));
         #[cfg(target_os = "android")]
         {
-            // 0/1 in copied desktop options.cfg files both migrate to High. The selected
-            // Android tier then controls the chunk vertex budget, AA and frame pacing.
-            let previous_quality = options.fullscreen;
-            options.set_mobile_quality(previous_quality);
-            eprintln!(
-                "cw-client: Android quality {:?}: render distance {}, AA disabled, {} ms frame floor",
-                match options.fullscreen { 2 => "Medium", 3 => "Low", 4 => "Very Low", _ => "High" },
-                options.render_distance,
-                options.min_time_step
-            );
+            // Older mobile builds stored their quality preset in the render-distance field.
+            // Migrate those below-range values to the normal supported minimum now that the
+            // quality preset has been removed.
+            options.render_distance = options.render_distance.clamp(25, 100);
         }
         // Step 8: the audio engine over data2.db.
         let sounds = cw_formats::AssetDb::open(game_dir.join("data2.db")).ok();
