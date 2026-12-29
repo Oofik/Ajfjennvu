@@ -44,6 +44,11 @@ jobs:
         with:
           targets: aarch64-linux-android,x86_64-linux-android
 
+      - name: Install native dependencies for host-side client tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libdbus-1-dev libudev-dev libasound2-dev
+
       - name: Test client menu flow, simulation and renderer
         run: cargo test -p cw-client -p cw-sim -p cw-render
 
