@@ -576,8 +576,8 @@ pub fn random_interaction_update(world: &mut World, entities: &mut BTreeMap<i64,
         let cx = ((pos[0] / 65536) as i32) / 8;
         let cy = ((pos[1] / 65536) as i32) / 8;
         let mut found = false;
-        for x in cx - 1..cx + 1 {
-            for y in cy - 1..cy + 1 {
+        for x in cx - 1..=cx + 1 {
+            for y in cy - 1..=cy + 1 {
                 if !(0..0x200000).contains(&x) || !(0..0x200000).contains(&y) {
                     continue;
                 }
@@ -595,8 +595,8 @@ pub fn random_interaction_update(world: &mut World, entities: &mut BTreeMap<i64,
                 return fail(path, states, this);
             }
             let mut cands: Vec<[i32; 3]> = Vec::new();
-            for x in cx - 1..cx + 1 {
-                for y in cy - 1..cy + 1 {
+            for x in cx - 1..=cx + 1 {
+                for y in cy - 1..=cy + 1 {
                     if !(0..0x200000).contains(&x) || !(0..0x200000).contains(&y) {
                         continue;
                     }
