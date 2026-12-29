@@ -1234,7 +1234,7 @@ pub fn visible_chunks_into(gc: &SceneState, out: &mut Vec<usize>) {
         }
     }
     // Sort indices in place instead of building a pair vector and collecting a second vector.
-    cw_math::sort::msvc_sort(&mut out, |a, b| {
+    cw_math::sort::msvc_sort(out, |a, b| {
         gc.chunks[*a].distance_key < gc.chunks[*b].distance_key
     });
 }
