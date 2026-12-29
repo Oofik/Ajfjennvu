@@ -434,6 +434,8 @@ pub struct ScenePieces {
     pub ribbons: Vec<Vec<FixedVertex>>,
     /// Far props and statics after the water, alpha-faded (new `RenderInputs` field).
     pub far_objects: Vec<ModelDraw>,
+    /// Intermediate prop/static candidates reused by the far-object pass.
+    pub far_entries: Vec<FarEntry>,
     /// `GC+0x800884` visible after [`GuiVisibility::apply`] (`RenderInputs::hud_visible`).
     pub hud_visible: bool,
     /// HUD models (`RenderInputs::hud_models`), drawn with the HUD light
@@ -447,6 +449,28 @@ pub struct ScenePieces {
     /// `0x00632870(GC+0x800754)` ran: the GUI layer must destroy the per-frame overlay nodes
     /// before the GUI pass (always true for a world frame).
     pub clear_overlay_nodes: bool,
+}
+
+impl ScenePieces {
+    /// Clear frame contents without dropping vector capacities.
+    pub fn clear(&mut self) {
+        self.lights.clear();
+        self.dynamic_lights.clear();
+        for props in &mut self.chunk_props { props.clear(); }
+        self.objects.clear();
+        self.creature_order.clear();
+        self.body_materials.clear();
+        self.creature_extras.clear();
+        self.shadows.clear();
+        for ribbon in &mut self.ribbons { ribbon.clear(); }
+        self.far_objects.clear();
+        self.far_entries.clear();
+        self.hud_visible = false;
+        self.hud_models.clear();
+        self.map_compass = None;
+        self.gui = GuiVisibility::default();
+        self.clear_overlay_nodes = false;
+    }
 }
 
 /// Read-only context shared by the gather's parts.
@@ -1200,8 +1224,28 @@ pub fn gather_scene(
     dt_ms: i32,
     rng: &mut MsvcRand,
 ) -> (ScenePieces, Vec<SoundCue>) {
-    let mut sounds = Vec::new();
     let mut out = ScenePieces::default();
+    let sounds = gather_scene_into(world, entities, states, projectiles, gc, particles, models, dt_ms, rng, &mut out);
+    (out, sounds)
+}
+
+/// The reusable version of [`gather_scene`]. Existing vector allocations in `out` are cleared
+/// and refilled instead of discarded every frame.
+#[allow(clippy::too_many_arguments)]
+pub fn gather_scene_into(
+    world: &World,
+    entities: &BTreeMap<i64, EntityData>,
+    states: &BTreeMap<i64, CreatureState>,
+    projectiles: &[cw_sim::projectile::Projectile],
+    gc: &mut SceneState,
+    particles: &mut ParticleSystem,
+    models: &dyn SceneModels,
+    dt_ms: i32,
+    rng: &mut MsvcRand,
+    out: &mut ScenePieces,
+) -> Vec<SoundCue> {
+    out.clear();
+    let mut sounds = Vec::new();
     let d = daylight(gc.time_of_day_ms);
     // 0x004ac4c7..0x004ad434.
     let emitter_lights = chunk_walk(gc, d, dt_ms, rng, &mut sounds);
@@ -1209,7 +1253,7 @@ pub fn gather_scene(
         // 0x004ad43a..0x004ad67f: the loading screen draws the GUI only.
         cw_render::passes::FrameMode::GuiOnly => {
             out.gui = gc.gui;
-            return (out, sounds);
+            return sounds;
         }
         // 0x004adede..0x004ae279: the map screen: the map, then its compass (0x004ae21b).
         cw_render::passes::FrameMode::MapScreen => {
@@ -1264,7 +1308,7 @@ pub fn gather_scene(
     out.lights = lights;
     out.dynamic_lights = dynamic;
     // 0x004b1a6b..0x004b21ac.
-    let mut far = Vec::new();
+    let mut far = std::mem::take(&mut out.far_entries);
     terrain_props_into(&ctx, &visible, particles, rng, &mut far, &mut out.chunk_props);
     // 0x004b21ac..0x004b32ed: ground items and statics (skipped when white-cleared).
     if !gc.white_clear {
@@ -1303,6 +1347,7 @@ pub fn gather_scene(
     fx::ribbons_into(&ctx, &mut out.ribbons);
     // 0x004ba462..0x004ba5d0.
     far_draws_into(&ctx, &mut far, &mut out.far_objects);
+    out.far_entries = far;
     // 0x004baa67.
     out.clear_overlay_nodes = true;
     // 0x004bb080..0x004bbb1a.
@@ -1321,7 +1366,7 @@ pub fn gather_scene(
     if hud_visible {
         gc.item_preview_rotation = hud::item_preview_spin(gc.item_preview_rotation, dt_ms);
     }
-    (out, sounds)
+    sounds
 }
 
 /// A [`SceneCtx`] for the frame shapes that stop early (the map screen's compass).
