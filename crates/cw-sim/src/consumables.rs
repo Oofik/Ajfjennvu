@@ -163,10 +163,10 @@ pub fn player_zones_into<'a>(
     for player in players.chain(std::iter::once(current)) {
         if player.0[0x50] != 0 { continue; }
         let pos = pos_at(&player.0);
-        let block_x = pos[0].div_euclid(65536);
-        let block_y = pos[1].div_euclid(65536);
-        let zx = block_x.div_euclid(256) as i32;
-        let zy = block_y.div_euclid(256) as i32;
+        // Match the original helper's truncating divisions exactly, including negative
+        // fixed-point coordinates; floor division would shift zones at negative boundaries.
+        let zx = (((pos[0] / 65536) as i32) / 256);
+        let zy = (((pos[1] / 65536) as i32) / 256);
         for x in zx - 1..=zx + 1 {
             for y in zy - 1..=zy + 1 {
                 if world.zone(x, y).is_some() {
