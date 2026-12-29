@@ -411,6 +411,8 @@ pub struct RenderInputs<'a> {
     /// `GC+0x1000fa4`: frustum planes of the previous frame (the emitter test runs before
     /// this frame's planes exist).
     pub previous_frustum: [[f32; 4]; 6],
+    /// Visible chunk indices, already culled and sorted near-to-far by the scene gatherer.
+    pub visible_chunks: Vec<usize>,
     /// Chunk ring window.
     pub window: ChunkWindow,
     /// Chunk ring records, index `(y % size) * size + x % size`.
@@ -1969,15 +1971,10 @@ pub fn build_frame(inputs: &RenderInputs) -> FrameCommands {
         return b.out;
     }
 
-    // 0x004ac4c7..0x004ad434: visible chunks (previous frame's planes). The emitter lights
-    // of the same walk come with `inputs.lights` from the gatherer.
-    // The map-screen path returns before terrain/objects/water; don't walk and sort the
-    // chunk window just to discard the visible list.
-    let visible = if inputs.mode == FrameMode::MapScreen {
-        Vec::new()
-    } else {
-        collect_visible_chunks(inputs, &inputs.previous_frustum)
-    };
+    // 0x004ac4c7..0x004ad434: the scene gatherer already culled and sorted this frame's
+    // visible chunks using the previous frustum. Reuse that exact list for terrain and water
+    // instead of scanning and sorting the chunk window a second time here.
+    let visible = &inputs.visible_chunks;
 
     // 0x004ad684..0x004adb04: constants. Material, white 0, alpha 1, CULLMODE=NONE.
     let material = world_material(d, underwater);
@@ -2117,7 +2114,7 @@ pub fn build_frame(inputs: &RenderInputs) -> FrameCommands {
     // can be computed without building a Vec<usize> every frame.
     let chunk_set_base = b.out.light_sets.len();
     for set in chunk_sets { b.light_set(set); }
-    for &(idx, _) in &visible {
+    for &idx in visible {
         let chunk = &inputs.chunks[idx];
         b.draw.material = material;
         b.draw.light_set = chunk_set_base + idx;
@@ -2268,7 +2265,7 @@ pub fn build_frame(inputs: &RenderInputs) -> FrameCommands {
         s.cull = Cull::None;
     });
     b.begin(PassKind::Water, (0x004b_a13e, 0x004b_a432), None);
-    for &(idx, _) in visible.iter().rev() {
+    for &idx in visible.iter().rev() {
         let chunk = &inputs.chunks[idx];
         for bi in 0..chunk.buffer_count() {
             let Some(buf) = chunk.buffer(bi) else { continue };
@@ -2508,6 +2505,7 @@ mod tests {
             camera_block_kind: 0,
             player_position: [0, 0, 0],
             previous_frustum: [[0.0, 0.0, 0.0, 1.0]; 6],
+            visible_chunks: (0..4).collect(),
             window: ChunkWindow { origin: [0, 0], size: 2 },
             chunks: (0..4)
                 .map(|i| ChunkInput {
