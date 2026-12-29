@@ -346,7 +346,11 @@ fn update_one(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, state
     // 0x546880: proj = &*it; kind 1: the velocity is untouched.
     if p.kind == 1 {
     } else if p.kind == 2 {
-        // 0x5468a2: the return flight. No owner: removed.
+        // 0x5468a2: the return flight. Owner ID 0 is the null sentinel, even when
+        // the first zone spawn occupies entity-map key 0.
+        if p.owner_id == 0 {
+            return false;
+        }
         let Some(owner) = entities.get(&p.owner_id) else { return false };
         let opos = pos_at(&owner.0);
         let age = p.age;
@@ -387,7 +391,7 @@ fn update_one(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, state
         if p.kind == 3 {
             return false;
         }
-        if entities.contains_key(&p.owner_id) {
+        if p.owner_id != 0 && entities.contains_key(&p.owner_id) {
             rescale_mode_time(entities, states, p.owner_id);
         }
         return false;
@@ -399,7 +403,7 @@ fn update_one(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, state
 fn step_body(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, p: &mut Projectile, step: [f32; 3], dt: i32, dt_s: f32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>) -> bool {
     // ---- B1 0x547225: setup.
     // ownerA (0x547236) and owner (0x54732c) are both findEntity(world, &proj->ownerId).
-    let owner_a: Option<i64> = entities.contains_key(&p.owner_id).then_some(p.owner_id);
+    let owner_a: Option<i64> = (p.owner_id != 0 && entities.contains_key(&p.owner_id)).then_some(p.owner_id);
     let len = length3(step); // 0x547257
     let steps = cvtt(len * 2.0f32 + 1.0f32); // 0x547262
     let sf = steps as f32;
@@ -767,5 +771,70 @@ fn step_body(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states
         p.knockback = 0.0;
         p.flag5c = 0;
         return true; // 0x548952
+    }
+}
+
+
+#[cfg(test)]
+mod owner_sentinel_tests {
+    use super::*;
+
+    #[test]
+    fn return_projectile_with_null_owner_is_removed_even_if_entity_zero_exists() {
+        let mut zero = EntityData::constructed();
+        zero.0[0x15c..0x160].copy_from_slice(&100.0f32.to_le_bytes());
+        let mut entities = BTreeMap::from([(0, zero)]);
+        let mut states = BTreeMap::new();
+        let mut projectiles = vec![Projectile {
+            owner_id: 0,
+            kind: 2,
+            ..Projectile::default()
+        }];
+        let mut out = ServerUpdate::default();
+        let mut dirty = BTreeSet::new();
+        let mut world = World::new(1);
+
+        update_projectiles(
+            &mut world,
+            &mut entities,
+            &mut states,
+            &mut projectiles,
+            16,
+            &mut out,
+            &mut dirty,
+        );
+
+        assert!(projectiles.is_empty());
+    }
+
+    #[test]
+    fn expired_ownerless_projectile_does_not_rescale_entity_zero_animation() {
+        let mut zero = EntityData::constructed();
+        zero.0[0x5c..0x60].copy_from_slice(&750i32.to_le_bytes());
+        zero.0[0x15c..0x160].copy_from_slice(&100.0f32.to_le_bytes());
+        let mut entities = BTreeMap::from([(0, zero)]);
+        let mut states = BTreeMap::new();
+        let mut projectiles = vec![Projectile {
+            owner_id: 0,
+            kind: 0,
+            age: 5000,
+            ..Projectile::default()
+        }];
+        let mut out = ServerUpdate::default();
+        let mut dirty = BTreeSet::new();
+        let mut world = World::new(1);
+
+        update_projectiles(
+            &mut world,
+            &mut entities,
+            &mut states,
+            &mut projectiles,
+            1,
+            &mut out,
+            &mut dirty,
+        );
+
+        assert!(projectiles.is_empty());
+        assert_eq!(i32_at(&entities[&0].0, 0x5c), 750);
     }
 }
