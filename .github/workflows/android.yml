@@ -36,7 +36,7 @@ jobs:
 
       - name: Create temporary signing key for this release-profile test APK
         run: |
-          keytool -genkeypair -v \
+          keytool -genkeypair -v -noprompt \
             -keystore "$RUNNER_TEMP/cw-release.keystore" \
             -storepass android \
             -keypass android \
