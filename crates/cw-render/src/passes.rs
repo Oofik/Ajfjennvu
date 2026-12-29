@@ -2107,11 +2107,14 @@ pub fn build_frame(inputs: &RenderInputs) -> FrameCommands {
     });
     // Terrain (skipped as a whole when white-cleared: the visible list is empty).
     b.begin(PassKind::Terrain, (0x004b_1a6b, 0x004b_21ac), None);
-    let chunk_set_ids: Vec<usize> = chunk_sets.into_iter().map(|s| b.light_set(s)).collect();
+    // Chunk light sets are appended consecutively after the global set, so their indices
+    // can be computed without building a Vec<usize> every frame.
+    let chunk_set_base = b.out.light_sets.len();
+    for set in chunk_sets { b.light_set(set); }
     for &(idx, _) in &visible {
         let chunk = &inputs.chunks[idx];
         b.draw.material = material;
-        b.draw.light_set = chunk_set_ids[idx];
+        b.draw.light_set = chunk_set_base + idx;
         b.draw.alpha = 1.0;
         for bi in 0..chunk.buffer_count() {
             let Some(buf) = chunk.buffer(bi) else { continue };
@@ -2156,7 +2159,7 @@ pub fn build_frame(inputs: &RenderInputs) -> FrameCommands {
             order_cursor += 1;
         }
         let found = order_cursor < inputs.creature_order.len();
-        order_cursor += usize::from(found);
+        if found { order_cursor += 1; }
         found
     });
     let mut draw_creature = |ci: usize, c: &CreatureInput| {
@@ -2267,7 +2270,7 @@ pub fn build_frame(inputs: &RenderInputs) -> FrameCommands {
                 continue;
             }
             b.draw.world = chunk_world(cam, chunk.coords, buf.z_base);
-            b.draw.light_set = chunk_set_ids[idx];
+            b.draw.light_set = chunk_set_base + idx;
             b.emit(
                 0x004b_a3a4,
                 Geometry::Chunk {
