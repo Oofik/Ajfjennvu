@@ -424,7 +424,7 @@ pub struct RenderInputs<'a> {
     /// **already sorted near → far** by the gatherer (`std::sort 0x004abae0` over the whole
     /// vector, before the chunk assignment `0x004b0e84` and the global 16 `0x004b12d7`).
     /// `ScenePieces::lights` through `SceneLight::source`.
-    pub lights: Vec<PointLightSource>,
+    pub lights: Vec<GatheredLight>,
     /// `GC+0x80075c`: stars (direction xyz, size).
     pub stars: Vec<[f32; 4]>,
     /// `GC+0x8006e0`: sun texture.
@@ -2056,17 +2056,11 @@ pub fn build_frame(inputs: &RenderInputs) -> FrameCommands {
     // 0x004af353..0x004b142f: the gathered lights (emitters, then dynamic ones, sorted near
     // → far by the gatherer's `std::sort 0x004abae0`), assigned to the chunks they touch,
     // and the first 16 as the global set.
-    let all_lights: Vec<GatheredLight> = inputs
-        .lights
-        .iter()
-        .map(|l| GatheredLight {
-            world: l.position,
-            light: PointLight { position: render_position(cam, l.position), radius: l.radius, color: l.color },
-        })
-        .collect();
-    let chunk_sets = assign_lights_to_chunks(&inputs.window, inputs.chunks.len(), &all_lights);
+    // The controller converts the reused scene-light buffer to render-space once. Use that
+    // slice directly for chunk assignment and the global set; avoid a second full light Vec.
+    let chunk_sets = assign_lights_to_chunks(&inputs.window, inputs.chunks.len(), &inputs.lights);
     let mut global = LightSet::default();
-    for g in all_lights.iter().take(LIGHT_SET_CAPACITY) {
+    for g in inputs.lights.iter().take(LIGHT_SET_CAPACITY) {
         global.push(g.light);
     }
     let global_set = b.light_set(global);
@@ -2810,10 +2804,13 @@ mod tests {
         // 20 lights in the given (already sorted) order: the global set is the first 16 as
         // given, nothing is re-sorted here.
         inp.lights = (0..20)
-            .map(|i| PointLightSource { position: [i * FIXED_ONE, 0, 0], radius: 5.0, color: [1.0; 3] })
+            .map(|i| GatheredLight {
+                world: [i * FIXED_ONE, 0, 0],
+                light: PointLight { position: [i as f32, 0.0, 0.0], radius: 5.0, color: [1.0; 3] },
+            })
             .collect();
         let f = build_frame(&inp);
-        let obj_set = f.light_sets.iter().find(|s| s.lights.len() == 16).expect("global set");
+        let obj_set = f.light_sets.iter().find(|s| s.len() == 16).expect("global set");
         assert_eq!(obj_set.lights[0].position, [0.0, 0.0, 0.0]);
         assert_eq!(obj_set.lights[15].position, [15.0, 0.0, 0.0]);
     }
