@@ -252,7 +252,14 @@ fn pose_fx(ctx: &SceneCtx, id: i64) -> PoseFx {
 /// shadows), each a fan of 4 vertices already in render space (the per-quad world translation
 /// folded in: `build_frame` draws them with world = identity).
 pub fn shadows(ctx: &SceneCtx) -> Vec<[FixedVertex; 4]> {
-    shadows_with(ctx, &|id| pose_fx(ctx, id))
+    let mut out = Vec::new();
+    shadows_into(ctx, &mut out);
+    out
+}
+
+/// Append decals and creature blob shadows to an existing buffer.
+pub fn shadows_into(ctx: &SceneCtx, out: &mut Vec<[FixedVertex; 4]>) {
+    shadows_with_into(ctx, &|id| pose_fx(ctx, id), out);
 }
 
 /// [`shadows`] with the pose fields supplied (see [`PoseFx`]).
@@ -299,7 +306,7 @@ fn argb(a: i32, rgb: [u8; 3]) -> u32 {
 /// `tip[i] - t` with alpha `trunc(k·tip_alpha)` and colour `c2` (`0x004121c0` is `a - b`).
 fn strip_into(v: &mut Vec<FixedVertex>, base: &[[f32; 3]; 16], tip: &[[f32; 3]; 16], t: [f32; 3], tip_alpha: f32, c1: [u8; 3], c2: [u8; 3]) {
     v.clear();
-    v.reserve(32usize.saturating_sub(v.capacity()));
+    if v.capacity() < 32 { v.reserve(32); }
     for i in 0..16 {
         let k = ribbon_weight(i as i32);
         let sub = |p: [f32; 3]| [p[0] - t[0], p[1] - t[1], p[2] - t[2]];
@@ -314,7 +321,14 @@ fn strip_into(v: &mut Vec<FixedVertex>, base: &[[f32; 3]; 16], tip: &[[f32; 3]; 
 /// mode time at most the mode's whole animation (`skillTotalTime 0x0043d1a0`): the right
 /// ribbon, then the left one when entity slot 6 (`creature+0x990`) holds a weapon (type 3).
 pub fn ribbons(ctx: &SceneCtx) -> Vec<Vec<FixedVertex>> {
-    ribbons_with(ctx, &|id| pose_fx(ctx, id))
+    let mut out = Vec::new();
+    ribbons_into(ctx, &mut out);
+    out
+}
+
+/// Append ribbons, reusing the outer list and each 32-vertex strip allocation.
+pub fn ribbons_into(ctx: &SceneCtx, out: &mut Vec<Vec<FixedVertex>>) {
+    ribbons_with_into(ctx, &|id| pose_fx(ctx, id), out);
 }
 
 /// [`ribbons`] with the pose fields supplied (see [`PoseFx`]).
