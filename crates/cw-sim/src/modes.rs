@@ -2406,6 +2406,11 @@ pub fn tame(entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64,
 // ---------------------------------------------------------------------------------------------
 // The buff loop's active effects (0x0053e0d0 .. 0x0053e1b5).
 
+/// Buff source ID 0 denotes an unattributed effect; a real creature may also occupy map key 0.
+fn buff_source_id(entities: &BTreeMap<i64, EntityData>, source_id: i64) -> Option<i64> {
+    (source_id != 0 && entities.contains_key(&source_id)).then_some(source_id)
+}
+
 /// The effect of an active buff in the tick's buff loop (`0x0053e0d0`, entered after `b.duration
 /// -= dt` left `remaining > 0`): type 1 clears the stun (`entity+0x11c > 0` → 0); type 4
 /// (poison) makes its source attack the holder for the buff's value each time the remaining
@@ -2433,7 +2438,7 @@ pub fn active_buff_effect(world: &mut World, entities: &mut BTreeMap<i64, Entity
                 return;
             }
             let src_id = i64_at(b, 0x10);
-            let src = if src_id != 0 && entities.contains_key(&src_id) { Some(src_id) } else { None };
+            let src = buff_source_id(entities, src_id);
             // 0x0053e19a: creatureAttack(c, src, value, 0, 0, 0.0, &c[+0x1320], &(0,0,0),
             // out, &dirty, 1, 0, 0, 0); the result is ignored.
             let _ = crate::combat_ai::creature_attack(world, entities, states, id, src, f32_at(b, 4), false, false, 0.0, 0, [0.0; 3], out, dirty, false, true, 0, 0, false);
@@ -2457,6 +2462,12 @@ mod summon_look_tests {
 
         let source = summon_look_source(&entities, 5, 0);
         assert_eq!(i32_at(&source.0, 0x54), 11);
+    }
+
+    #[test]
+    fn null_poison_source_stays_unattributed_when_entity_zero_exists() {
+        let entities = BTreeMap::from([(0, EntityData::ZERO)]);
+        assert_eq!(buff_source_id(&entities, 0), None);
     }
 
     #[test]
