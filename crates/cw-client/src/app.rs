@@ -1223,7 +1223,7 @@ impl ApplicationHandler for App {
                                     self.mouse_delta[0] += p[0] - state.previous[0];
                                     self.mouse_delta[1] += p[1] - state.previous[1];
                                 }
-                                TouchRole::Attack | TouchRole::ActionKey(_) => {}
+                                TouchRole::Attack | TouchRole::ActionKey(_) | TouchRole::ActionMouse(_) => {}
                             }
                             state.previous = p;
                         }
