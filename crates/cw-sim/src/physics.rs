@@ -117,7 +117,7 @@ fn unstick(world: &World, e: &mut EntityData, st: &mut CreatureState) {
 /// The movement of one living creature this tick, from `delta = accel * dt_s` (0x0053ed04) to
 /// the roll timer and aim smoothing before the loop's `++creature` (0x00545be1).
 #[allow(clippy::too_many_lines, clippy::cognitive_complexity)]
-pub fn move_creature(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, active_zones: &[(i32, i32)], id: i64, dt: i32, out: &mut ServerUpdate) {
+pub fn move_creature(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, active_zones: &[(i32, i32)], sneak_zones: &mut Vec<(i32, i32)>, id: i64, dt: i32, out: &mut ServerUpdate) {
     let dt_f = dt as f32;
     let dt_s = dt_f * 0.001f32;
     // The mount (`creature+0x11c0`) and the owner (`entity+0x188`) are looked up while
@@ -240,8 +240,10 @@ pub fn move_creature(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
     // nearby objects (consumables.rs).
     if e.0[0x58] == 0x4f {
         max_speed = (skill_level_factor(e, 0x4f, -1) * 0.4f32 + 0.5f32) * max_speed;
-        // 0x0053f3d1..0x0053fa2a
-        crate::consumables::sneak_guard(world, entities, active_zones, id, flags, e, st, dt_f);
+        // Recreate the original per-creature view at this point in the ordered update. Earlier
+        // creatures may already have moved, so the tick-start active-zone list is not equivalent.
+        crate::consumables::player_zones_into(world, entities.values().filter(|other| other.0[0x50] == 0), sneak_zones);
+        crate::consumables::sneak_guard(world, entities, sneak_zones, id, flags, e, st, dt_f);
     } else if flags & 0x400 != 0 {
         let s = skill_level_factor(e, 0x63, -1);
         let g = (s * 5e-4f32 + 1e-5f32) * dt_f + st.block;
