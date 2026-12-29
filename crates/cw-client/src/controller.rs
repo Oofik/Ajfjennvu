@@ -2672,6 +2672,7 @@ impl Controller {
             camera_block_kind: cb[3],
             player_position,
             previous_frustum: self.scene.previous_frustum,
+            visible_chunks: std::mem::take(&mut pieces.visible_chunks),
             window,
             chunks,
             chunk_props: std::mem::take(&mut pieces.chunk_props),
@@ -2712,6 +2713,7 @@ impl Controller {
         };
         // Return the frame-owned draw vectors to the scene scratch object. Their capacities
         // then survive the next gather instead of being dropped after every present.
+        pieces.visible_chunks = std::mem::take(&mut inputs.visible_chunks);
         pieces.chunk_props = std::mem::take(&mut inputs.chunk_props);
         pieces.objects = std::mem::take(&mut inputs.objects);
         pieces.creature_order = std::mem::take(&mut inputs.creature_order);
