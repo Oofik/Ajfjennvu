@@ -295,18 +295,36 @@ pub const LIGHT_SET_CAPACITY: usize = 16;
 pub const LIGHTS_UPLOADED: usize = 10;
 
 /// A set of point lights (per chunk, global, or all-zero).
-#[derive(Clone, Debug, PartialEq, Default)]
+///
+/// Fixed storage is intentional: there are exactly 16 slots in the original chunk/global
+/// light arrays. A Vec here caused a separate heap allocation for every touched chunk.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct LightSet {
-    /// Up to [`LIGHT_SET_CAPACITY`] lights in insertion order; missing slots are zero.
-    pub lights: Vec<PointLight>,
+    /// Fixed 16-light storage, insertion order; slots past `len` are zero.
+    pub lights: [PointLight; LIGHT_SET_CAPACITY],
+    len: usize,
 }
 
 impl LightSet {
+    /// Number of populated slots.
+    pub fn len(&self) -> usize { self.len }
+
+    /// Whether there are no populated slots.
+    pub fn is_empty(&self) -> bool { self.len == 0 }
+
+    /// Append while capacity remains; the original silently stops at 16.
+    pub fn push(&mut self, light: PointLight) {
+        if self.len < LIGHT_SET_CAPACITY {
+            self.lights[self.len] = light;
+            self.len += 1;
+        }
+    }
+
     /// The two constant arrays exactly as uploaded: `(c0..c9, c10..c19)`.
     pub fn upload(&self) -> ([[f32; 4]; LIGHTS_UPLOADED], [[f32; 4]; LIGHTS_UPLOADED]) {
         let mut pos = [[0.0; 4]; LIGHTS_UPLOADED];
         let mut col = [[0.0; 4]; LIGHTS_UPLOADED];
-        for (i, l) in self.lights.iter().take(LIGHTS_UPLOADED).enumerate() {
+        for (i, l) in self.lights.iter().take(self.len.min(LIGHTS_UPLOADED)).enumerate() {
             pos[i] = [l.position[0], l.position[1], l.position[2], l.radius];
             col[i] = [l.color[0], l.color[1], l.color[2], 0.0];
         }
