@@ -932,7 +932,10 @@ fn chase(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &m
         cs.chase_ms = 0;
         return false;
     }
-    let te = entities[&tid].clone();
+    let (t_pos, target_flags, target_height, target_width) = {
+        let te = entities.get(&tid).expect("combat target");
+        (pos_at(te), u32_at(&te.0, 0x4c), f32_at(&te.0, 0x78), f32_at(&te.0, 0x70))
+    };
     let (nx, ny, nz);
     {
         let e = ent(entities, id);
@@ -959,13 +962,15 @@ fn chase(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &m
         }
         set_vec3f(&mut e.0, 0x30, [nx * k, ny * k, nz * k]);
     }
-    let me = entities[&id].clone();
-    let my_pos = pos_at(&me.0);
-    let t_pos = pos_at(&te.0);
+    let (my_pos, my_height, my_width, my_flags) = {
+        let me = entities.get(&id).expect("creature");
+        (pos_at(me), f32_at(&me.0, 0x78), f32_at(&me.0, 0x70), u32_at(&me.0, 0x4c))
+    };
     if los {
         // 0x004050b1: the straight walk works: no path.
+        let me = entities.get(&id).expect("creature");
         let st = states.entry(id).or_default();
-        if walk_line(world, &me, st, my_pos, t_pos, reach) && u32_at(&me.0, 0x4c) & 0x20 == 0 {
+        if walk_line(world, me, st, my_pos, t_pos, reach) && my_flags & 0x20 == 0 {
             clear_path(path, st);
             return true;
         }
@@ -975,16 +980,17 @@ fn chase(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &m
         let t = states.entry(id).or_default().threat.entry(tid).or_insert(0.0);
         *t = *t * 0.9f32;
     }
-    if path.waypoints.is_empty() && u32_at(&te.0, 0x4c) & 7 != 0 {
+    if path.waypoints.is_empty() && target_flags & 7 != 0 {
         // 0x00405102: a path from the creature's feet to the target's.
         let mut goal = t_pos;
-        goal[2] = goal[2].wrapping_sub((((f32_at(&te.0, 0x78) * 0.5f32) - 0.1f32) * 65536.0f32) as i64);
+        goal[2] = goal[2].wrapping_sub((((target_height * 0.5f32) - 0.1f32) * 65536.0f32) as i64);
         path.goal = goal;
         let mut start = my_pos;
-        start[2] = start[2].wrapping_sub((((f32_at(&me.0, 0x78) * 0.5f32) - 0.1f32) * 65536.0f32) as i64);
+        start[2] = start[2].wrapping_sub((((my_height * 0.5f32) - 0.1f32) * 65536.0f32) as i64);
         path.start = start;
-        path.radius = f32_at(&me.0, 0x70) + f32_at(&te.0, 0x70);
-        path::start_search(world, &me, states.entry(id).or_default(), path);
+        path.radius = my_width + target_width;
+        let me = entities.get(&id).expect("creature");
+        path::start_search(world, me, states.entry(id).or_default(), path);
     }
     // `creature+0x1410` (the node map's size) is the "has path" test.
     if !path.nodes.is_empty() && path.start != path.goal {
@@ -1001,12 +1007,13 @@ fn chase(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &m
                 let ey = last[1].wrapping_sub(g[1]);
                 let ez = last[2].wrapping_sub(g[2]);
                 let dd = ez.wrapping_mul(ez).wrapping_add(ey.wrapping_mul(ey)).wrapping_add(ex.wrapping_mul(ex)) as f32;
-                let sx = f32_at(&me.0, 0x70);
+                let sx = my_width;
                 if sx * sx >= dd {
                     break;
                 }
             }
-            path::search_step(world, &me, states.entry(id).or_default(), path);
+            let me = entities.get(&id).expect("creature");
+            path::search_step(world, me, states.entry(id).or_default(), path);
             path::build_waypoints(path);
             i += 1;
             if i >= 10 {
