@@ -1807,7 +1807,7 @@ mod tests {
         assert_eq!(gui.nodes[m.char_small.unwrap()].name, "smallbutton");
         // Ten style arrows plus the palette, 22 option arrows, Apply / OK / Cancel.
         assert_eq!(m.style_arrows.len(), 11);
-        assert_eq!(m.option_arrows.len(), 22);
+        assert_eq!(m.option_arrows.len(), super::options_menu::ROWS.len() * 2);
         assert_eq!(m.option_buttons.len(), 3);
         let ok = gui.widgets[m.option_buttons[1].0].node;
         assert!(texts(&gui, ok).iter().all(|s| s == "OK"));
