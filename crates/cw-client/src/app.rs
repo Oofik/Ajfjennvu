@@ -922,6 +922,12 @@ impl ApplicationHandler for App {
             return;
         }
         self.focused = true;
+        // Reset the elapsed-time baseline after any Android suspension so the first
+        // resumed update does not try to simulate the entire background interval.
+        self.last = Some(self.started.elapsed().as_millis() as u64);
+        if let Some(controller) = self.controller.as_ref() {
+            controller.set_backgrounded(false);
+        }
         // Java launches the first-run picker from NativeActivity::onPostResume. Keep
         // pumping lifecycle events while its ZIP import worker completes; print the exact
         // native path here so path mismatches do not look like a renderer freeze.
@@ -1053,7 +1059,11 @@ impl ApplicationHandler for App {
             WindowEvent::Focused(f) => {
                 self.focused = f;
                 #[cfg(target_os = "android")]
-                el.set_control_flow(if f { ControlFlow::Poll } else { ControlFlow::Wait });
+                {
+                    self.last = Some(self.started.elapsed().as_millis() as u64);
+                    c.set_backgrounded(!f);
+                    el.set_control_flow(if f { ControlFlow::Poll } else { ControlFlow::Wait });
+                }
                 if !f {
                     self.touches.clear();
                     #[cfg(target_os = "android")]
@@ -1369,10 +1379,12 @@ impl ApplicationHandler for App {
     #[cfg(target_os = "android")]
     fn suspended(&mut self, el: &ActiveEventLoop) {
         self.focused = false;
+        self.last = Some(self.started.elapsed().as_millis() as u64);
         self.touches.clear();
         self.pending_mobile_mouse_release = [false; 3];
         self.pending_mobile_key_release = [false; 256];
         if let Some(controller) = self.controller.as_mut() {
+            controller.set_backgrounded(true);
             for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
                 if controller.input.buttons[button as usize] {
                     controller.on_mouse_up(button);
@@ -1383,7 +1395,6 @@ impl ApplicationHandler for App {
         self.sink.take();
         self.window.take();
         self.device_options = None;
-        self.last = None;
         self.frame_start = None;
         el.set_control_flow(ControlFlow::Wait);
     }
