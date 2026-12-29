@@ -569,6 +569,14 @@ fn is_mobile_world_pass(kind: PassKind) -> bool {
     !matches!(kind, PassKind::ClearDepth | PassKind::Minimap | PassKind::Gui | PassKind::GuiModels | PassKind::HudModels)
 }
 
+/// The full-screen map is a native-resolution UI mode, not the in-world 3D scene.
+/// Its compass, labels and map detail must stay crisp at every mobile quality setting.
+fn uses_mobile_world_target(render_scale: f32, frame: &FrameCommands) -> bool {
+    render_scale < 0.999
+        && !frame.passes.iter().any(|pass| pass.kind == PassKind::MapScreen)
+        && frame.passes.iter().any(|pass| is_mobile_world_pass(pass.kind))
+}
+
 #[derive(Clone, Copy, Debug)]
 enum WorldGeom {
     Chunk { chunk: usize, buffer: usize, water: bool, index_count: u32 },
@@ -798,7 +806,7 @@ impl Executor {
         self.timings = FrameTimings { acquire: t0.elapsed(), ..FrameTimings::default() };
         let back = back?;
         let t1 = std::time::Instant::now();
-        let mobile_world = self.render_scale < 0.999 && frame.passes.iter().any(|p| is_mobile_world_pass(p.kind));
+        let mobile_world = uses_mobile_world_target(self.render_scale, frame);
         if mobile_world {
             let width = ((ctx.config.width as f32 * self.render_scale).round() as u32).max(1);
             let height = ((ctx.config.height as f32 * self.render_scale).round() as u32).max(1);
@@ -1002,7 +1010,7 @@ impl Executor {
                 Target::Surface(id) => res.surfaces.get(&id).map(|s| (s.width, s.height)),
             }
         };
-        let mobile_world = self.render_scale < 0.999 && frame.passes.iter().any(|p| is_mobile_world_pass(p.kind));
+        let mobile_world = uses_mobile_world_target(self.render_scale, frame);
         let mut world_blitted = false;
         let mut current: Option<Target> = None;
         for pass in &frame.passes {
@@ -1584,6 +1592,24 @@ pub fn world_constants(frame: &FrameCommands, draw: &Draw) -> (WorldVsConstants,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn map_screen_stays_at_native_resolution_on_mobile() {
+        let mut frame = FrameCommands::default();
+        frame.passes.push(Pass {
+            kind: PassKind::MapScreen,
+            range: (0, 0),
+            target: RenderTarget::Backbuffer,
+            clear: None,
+            state: PipelineState::default(),
+            draws: Vec::new(),
+        });
+        assert!(!uses_mobile_world_target(0.5, &frame));
+        // Normal in-world passes still use the scaled target.
+        frame.passes[0].kind = PassKind::Terrain;
+        assert!(uses_mobile_world_target(0.5, &frame));
+        assert!(!uses_mobile_world_target(1.0, &frame));
+    }
 
     #[test]
     fn fans_and_strips_expand() {
