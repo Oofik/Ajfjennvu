@@ -1093,10 +1093,18 @@ pub struct GatheredLight {
 /// (chunk index = block / 32 truncated toward zero), while the chunk has fewer than 16.
 /// Returns one [`LightSet`] per ring record.
 pub fn assign_lights_to_chunks(window: &ChunkWindow, ring_len: usize, lights: &[GatheredLight]) -> Vec<LightSet> {
-    let mut sets = vec![LightSet::default(); ring_len];
+    let mut sets = Vec::with_capacity(ring_len);
+    append_lights_to_chunks(window, ring_len, lights, &mut sets);
+    sets
+}
+
+/// Append one light set per chunk to reusable frame storage.
+pub fn append_lights_to_chunks(window: &ChunkWindow, ring_len: usize, lights: &[GatheredLight], sets: &mut Vec<LightSet>) {
+    let base = sets.len();
+    sets.resize_with(base + ring_len, LightSet::default);
     let n = window.size;
     if n <= 0 {
-        return sets;
+        return;
     }
     for g in lights {
         let r = ftol(g.light.radius * 65536.0);
@@ -1117,7 +1125,7 @@ pub fn assign_lights_to_chunks(window: &ChunkWindow, ring_len: usize, lights: &[
                     continue;
                 }
                 let idx = ring_index(window, x, y);
-                if let Some(set) = sets.get_mut(idx) {
+                if let Some(set) = sets.get_mut(base + idx) {
                     set.push(g.light);
                 }
             }
@@ -2087,7 +2095,6 @@ pub fn build_frame_with_output(inputs: &RenderInputs, output: FrameCommands) -> 
     // and the first 16 as the global set.
     // The controller converts the reused scene-light buffer to render-space once. Use that
     // slice directly for chunk assignment and the global set; avoid a second full light Vec.
-    let chunk_sets = assign_lights_to_chunks(&inputs.window, inputs.chunks.len(), &inputs.lights);
     let mut global = LightSet::default();
     for g in inputs.lights.iter().take(LIGHT_SET_CAPACITY) {
         global.push(g.light);
@@ -2139,7 +2146,7 @@ pub fn build_frame_with_output(inputs: &RenderInputs, output: FrameCommands) -> 
     // Chunk light sets are appended consecutively after the global set, so their indices
     // can be computed without building a Vec<usize> every frame.
     let chunk_set_base = b.out.light_sets.len();
-    for set in chunk_sets { b.light_set(set); }
+    append_lights_to_chunks(&inputs.window, inputs.chunks.len(), &inputs.lights, &mut b.out.light_sets);
     for &idx in visible {
         let chunk = &inputs.chunks[idx];
         b.draw.material = material;
