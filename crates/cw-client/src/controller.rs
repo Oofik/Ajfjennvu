@@ -250,6 +250,20 @@ pub const CHARACTER_SAVE_MS: i32 = 60_000;
 // ---------------------------------------------------------------------------------------------
 // The controller.
 
+/// Select the scene pass mode. The desktop's original wait screen is GUI-only. On
+/// Android the wait widget is drawn over the live world instead: switching to GuiOnly cleared
+/// the entire back buffer to CLEAR_COLOR and discarded the sky/terrain passes whenever a world
+/// transition stayed pending.
+fn scene_frame_mode(wait_visible: bool, map_open: bool, mobile: bool) -> FrameMode {
+    if wait_visible && !mobile {
+        FrameMode::GuiOnly
+    } else if map_open {
+        FrameMode::MapScreen
+    } else {
+        FrameMode::World
+    }
+}
+
 /// Android must not use the nearest-unmeshed-chunk distance as its entire visible range.
 /// That tracker can be near zero while the first nearby chunks are still compiling, which
 /// fogs every terrain vertex into the sky colour even after the wait overlay is dismissed.
@@ -2514,13 +2528,7 @@ impl Controller {
         self.scene.gui.w890 = v(m.world_create_root);
         self.scene.gui.w894 = v(m.server_root);
         self.scene.gui.w898 = v(m.wait);
-        self.scene.mode = if self.scene.gui.w898 {
-            FrameMode::GuiOnly
-        } else if self.game.map_open {
-            FrameMode::MapScreen
-        } else {
-            FrameMode::World
-        };
+        self.scene.mode = scene_frame_mode(self.scene.gui.w898, self.game.map_open, cfg!(target_os = "android"));
     }
 
     /// Slot 11 `render()` 0x004ac260, then the device work of `frame` 0x004c85f0 through the
@@ -3176,6 +3184,15 @@ type _Doc = Mutex<()>;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn android_wait_indicator_never_discards_the_world_render_pass() {
+        assert_eq!(scene_frame_mode(true, false, true), FrameMode::World);
+        assert_eq!(scene_frame_mode(true, true, true), FrameMode::MapScreen);
+        assert_eq!(scene_frame_mode(false, false, true), FrameMode::World);
+        assert_eq!(scene_frame_mode(true, false, false), FrameMode::GuiOnly);
+        assert_eq!(scene_frame_mode(false, true, false), FrameMode::MapScreen);
+    }
 
     #[test]
     fn android_render_distance_does_not_collapse_while_chunks_stream() {
