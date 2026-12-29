@@ -819,7 +819,7 @@ pub fn creature_pass(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
     let mut ids = Vec::new();
     let mut gone = Vec::new();
     let mut target_ids = Vec::new();
-    creature_pass_with_scratch(world, entities, states, active, dt, out, dirty, verbose, &mut ids, &mut gone, &mut target_ids);
+    creature_pass_with_target_scratch(world, entities, states, active, dt, out, dirty, verbose, &mut ids, &mut gone, &mut target_ids);
 }
 
 pub fn creature_pass_with_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, active: &[(i32, i32)], dt: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool, ids: &mut Vec<i64>, gone: &mut Vec<i64>) {
