@@ -921,6 +921,7 @@ impl ApplicationHandler for App {
         if self.window.is_some() {
             return;
         }
+        self.focused = true;
         // Java launches the first-run picker from NativeActivity::onPostResume. Keep
         // pumping lifecycle events while its ZIP import worker completes; print the exact
         // native path here so path mismatches do not look like a renderer freeze.
@@ -984,25 +985,27 @@ impl ApplicationHandler for App {
         let screen = monitor.as_ref().map_or((size.width, size.height), |m| (m.size().width, m.size().height));
         let screen = logical_size(screen.0, screen.1, monitor_scale);
         let screen = [screen.0, screen.1];
-        let game_dir = default_game_dir();
-        #[cfg(target_os = "android")]
-        eprintln!("cw-client Android: starting controller from {}", game_dir.display());
-        let mut c = Controller::new(game_dir, screen, modes, self.args.server_flag, self.args.server_address.clone());
-        c.on_resize(size.width as i32, size.height as i32);
-        if let Some((seed, name)) = self.args.start_world.clone() {
-            // What the menu flow does on "Select": the screens hidden, the world started.
-            let m = c.ui.m.clone();
-            for n in [m.start_root, m.char_select_root, m.char_create_root, m.world_select_root, m.world_create_root, m.server_root] {
-                c.ui.set_visible(n, false);
+        if self.controller.is_none() {
+            let game_dir = default_game_dir();
+            #[cfg(target_os = "android")]
+            eprintln!("cw-client Android: starting controller from {}", game_dir.display());
+            let mut c = Controller::new(game_dir, screen, modes, self.args.server_flag, self.args.server_address.clone());
+            c.on_resize(size.width as i32, size.height as i32);
+            if let Some((seed, name)) = self.args.start_world.clone() {
+                // What the menu flow does on "Select": the screens hidden, the world started.
+                let m = c.ui.m.clone();
+                for n in [m.start_root, m.char_select_root, m.char_create_root, m.world_select_root, m.world_create_root, m.server_root] {
+                    c.ui.set_visible(n, false);
+                }
+                c.ui.set_visible(m.gui_root, true);
+                // No character was picked: the fresh player is not saved over character 0.
+                c.game.selected_character = -1;
+                // The world select's "Select" (0x00484170): the camera reset, then `startWorld`.
+                c.apply_action(crate::ui::UiAction::ResetCamera { yaw: 180.0 });
+                c.start_world(seed, &name);
             }
-            c.ui.set_visible(m.gui_root, true);
-            // No character was picked: the fresh player is not saved over character 0.
-            c.game.selected_character = -1;
-            // The world select's "Select" (0x00484170): the camera reset, then `startWorld`.
-            c.apply_action(crate::ui::UiAction::ResetCamera { yaw: 180.0 });
-            c.start_world(seed, &name);
+            self.controller = Some(c);
         }
-        self.controller = Some(c);
         self.sink = Some(sink);
         // Port-only debug overlay (`debug_overlay.rs`).
         #[cfg(feature = "debug-overlay")]
@@ -1049,6 +1052,8 @@ impl ApplicationHandler for App {
             }
             WindowEvent::Focused(f) => {
                 self.focused = f;
+                #[cfg(target_os = "android")]
+                el.set_control_flow(if f { ControlFlow::Poll } else { ControlFlow::Wait });
                 if !f {
                     self.touches.clear();
                     #[cfg(target_os = "android")]
@@ -1329,6 +1334,13 @@ impl ApplicationHandler for App {
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         #[cfg(target_os = "android")]
+        if !self.focused {
+            // Do not spin the game, upload buffers, or submit empty frames while Android
+            // has the activity in the background. Focus/resume events wake this loop.
+            el.set_control_flow(ControlFlow::Wait);
+            return;
+        }
+        #[cfg(target_os = "android")]
         if self.android_import_started && self.window.is_none() {
             match crate::android::poll_game_zip_import(std::path::Path::new(".")) {
                 Ok(Some(())) => {
@@ -1349,6 +1361,31 @@ impl ApplicationHandler for App {
             return;
         }
         self.frame(el);
+    }
+
+    /// Android destroys the NativeActivity surface while the app is backgrounded.
+    /// Drop GPU/window resources in that order, but keep the controller and world alive so
+    /// returning to the game does not silently restart the current session.
+    #[cfg(target_os = "android")]
+    fn suspended(&mut self, el: &ActiveEventLoop) {
+        self.focused = false;
+        self.touches.clear();
+        self.pending_mobile_mouse_release = [false; 3];
+        self.pending_mobile_key_release = [false; 256];
+        if let Some(controller) = self.controller.as_mut() {
+            for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+                if controller.input.buttons[button as usize] {
+                    controller.on_mouse_up(button);
+                }
+            }
+            controller.input = crate::input::InputState::default();
+        }
+        self.sink.take();
+        self.window.take();
+        self.device_options = None;
+        self.last = None;
+        self.frame_start = None;
+        el.set_control_flow(ControlFlow::Wait);
     }
 
     /// The shutdown of `WinMain` (`timeEndPeriod`, the controller's deleting destructor, ...).
