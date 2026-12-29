@@ -782,6 +782,15 @@ impl Controller {
         self.pixel_scale = if scale > 0.0 { scale as f32 } else { 1.0 };
     }
 
+    /// Pause CPU-heavy world workers while Android is backgrounded. Network/session
+    /// handling is left alive; the visible world and its worker state are retained.
+    pub fn set_backgrounded(&self, backgrounded: bool) {
+        self.shared.paused.store(backgrounded, std::sync::atomic::Ordering::Relaxed);
+        if let Some(landscape) = &self.landscape {
+            landscape.set_paused(backgrounded);
+        }
+    }
+
     /// Slot 4 `onResize` 0x00482a40 (and `resetDevice` 0x004c8940 storing `+0x11c/+0x120`).
     pub fn on_resize(&mut self, w: i32, h: i32) {
         if w <= 0 || h <= 0 {
