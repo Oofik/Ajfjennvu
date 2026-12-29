@@ -35,9 +35,14 @@ cargo apk2 build -p cw-client --lib
 
 The CI workflow builds the optimized Cargo `release` profile (maximum optimization,
 thin LTO and one codegen unit), signs the test APK with a temporary per-run key, and
-uploads it as the `cubeworldalpha-android-apk` workflow artifact. Because that signing
-key is intentionally temporary, a newer CI artifact may require uninstalling an older
+uploads it as the `cubeworldalpha-android-apk` workflow artifact. The custom
+`android/AndroidManifest.xml` declares `android:appCategory="game"` so Android and OEM
+game services can classify the package as a game. Because the CI signing key is
+intentionally temporary, a newer CI artifact may require uninstalling an older
 CI-signed copy before installing it.
+
+On Samsung devices, sideloaded apps may not be auto-added to Gaming Hub. When Cube World
+Alpha is missing, open **Gaming Hub → My games → ⋮ → Add games** and add it manually.
 
 ## Game data
 
@@ -56,14 +61,13 @@ is limited to 256 MB. No root access, ADB, Termux, or manual access to `Android/
 ## Touch controls
 
 - In menus and inventory screens, tap to move the pointer and select.
-- In the world, drag on the left 44% of the screen to move.
-- Drag on the right side to rotate the camera.
-- Tap on the right side to attack.
-- Tap in the upper-right area to use the weapon skill.
-
-The first version uses gesture regions rather than an on-screen button overlay. Physical
-gamepad discovery is not enabled on Android because the current `gilrs` dependency does
-not implement Android input; touchscreen controls are the supported input path for now.
+- In the world, use the white translucent virtual joystick on the lower-left to move.
+- Drag the open area on the right to rotate the camera.
+- Tap the large attack control; the five smaller controls are dodge, potion/quick item,
+  and skills 1, 2 and 3. Their artwork reuses the original game GUI icons.
+- Physical gamepad discovery is not enabled on Android because the current `gilrs`
+  dependency does not implement Android input; touchscreen controls are the supported
+  input path for now.
 
 ## Current limitations
 
