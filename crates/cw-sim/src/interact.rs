@@ -337,6 +337,11 @@ fn remove_daily_creatures(world: &mut World, entities: &mut BTreeMap<i64, Entity
 /// ([`client_interact`]); `states` is read there only.
 #[allow(clippy::too_many_lines)]
 pub fn handle_interacts(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, crate::combat::CreatureState>, player: i64, packets: &[Interact], out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool) {
+    handle_interacts_iter(world, entities, states, player, packets.iter(), out, dirty, verbose);
+}
+
+/// Dispatch an ordered interaction iterator without first collecting a temporary packet Vec.
+pub fn handle_interacts_iter<'a>(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, crate::combat::CreatureState>, player: i64, packets: impl Iterator<Item = &'a Interact>, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool) {
     for it in packets {
         if world.is_client {
             client_interact(world, entities, states, player, it, out);
