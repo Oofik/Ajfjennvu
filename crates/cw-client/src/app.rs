@@ -164,17 +164,6 @@ impl FrameSink for ExecSink {
         self.mobile_hud.set_state(visible, stick);
     }
 
-    #[cfg(target_os = "android")]
-    fn set_mobile_quality(&mut self, quality: i32) {
-        let scale = match quality {
-            2 => 0.75, // Medium
-            3 => 0.50, // Low
-            4 => 0.10, // Very Low: 90% fewer pixels on each axis
-            _ => 1.0,  // High
-        };
-        self.exec.set_render_scale(scale);
-    }
-
     // Port-only debug overlay (`debug_overlay.rs`).
     #[cfg(feature = "debug-overlay")]
     fn debug_overlay(&mut self) -> Option<&mut crate::debug_overlay::OverlayRenderer> {
@@ -655,10 +644,6 @@ impl App {
         let changed_aa = self.device_options.is_none_or(|d| d[3] != opts[3]);
         let changed_mode = self.device_options.is_none_or(|d| d[0] != opts[0] || d[1] != opts[1] || d[2] != opts[2]);
         self.device_options = Some(opts);
-        #[cfg(target_os = "android")]
-        if let Some(sink) = self.sink.as_mut() {
-            sink.set_mobile_quality(o.fullscreen);
-        }
         if changed_mode && !cfg!(target_os = "android") {
             if o.fullscreen != 0 {
                 // The resolution is in GUI units (`logical_display_modes`).
@@ -893,7 +878,6 @@ impl App {
             }
             #[cfg(target_os = "android")]
             {
-                sink.set_mobile_quality(c.options.fullscreen);
                 sink.set_mobile_hud(!c.is_cursor_free(), c.input.left_stick);
             }
             c.render(sink.as_mut());
