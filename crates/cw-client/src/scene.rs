@@ -1355,7 +1355,7 @@ pub fn gather_scene_into(
     }
     // 0x004b3338: the target marker.
     if gc.target_marker {
-        out.objects.extend(items::target_marker(&ctx));
+        items::target_marker_into(&ctx, &mut out.objects);
     }
     // 0x004b35d4..0x004b7db6.
     let discovered = |zx: i32, zy: i32| gc.zone_discovered.get(&(zx, zy)).copied();
