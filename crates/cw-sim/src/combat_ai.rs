@@ -29,7 +29,7 @@ use crate::skills::{max_block, skill_duration, skill_total_time, skill_windup};
 use crate::stats::{item_power, max_hp, pow};
 
 use crate::path;
-use crate::util::{K, WEAPON, OFFHAND, alert_allies, diff_blocks, elite, f32_at, fix, guard_haste, has_buff, i32_at, i64_at, is_blocking, is_mage, is_ranged, level_pow, mana_cost, passive_record, pos_at, pos_blocks, scaled, set_vec3f, strike_items, to_block, u16_at, u32_at, vec3f_at, w16, w32, w64, wf32, wi32};
+use crate::util::{K, WEAPON, OFFHAND, alert_allies, diff_blocks, elite, f32_at, fix, guard_haste, has_buff, i32_at, i64_at, is_blocking, is_mage, is_ranged, level_pow, mana_cost, passive_record, pos_at, pos_blocks, scaled, set_vec3f, strike_items_into, to_block, u16_at, u32_at, vec3f_at, w16, w32, w64, wf32, wi32};
 
 // ---------------------------------------------------------------------------------------------
 // Byte helpers (duplicated from physics.rs).
@@ -1578,7 +1578,9 @@ pub fn creature_attack(world: &mut World, entities: &mut BTreeMap<i64, EntityDat
                 dmg = 0.0;
             }
             let ratio = i32_at(&a.0, 0x60) as f32 / max_block(a) as f32;
-            let items = strike_items(a);
+            let mut item_offsets = [0usize; 2];
+            let item_count = strike_items_into(a, &mut item_offsets);
+            let items = &item_offsets[..item_count];
             if ratio > 0.25f32 {
                 // 0x004d05aa: spirit particles along the knockback.
                 let (mut x, mut y) = (dir[0], dir[1]);
@@ -1593,9 +1595,9 @@ pub fn creature_attack(world: &mut World, entities: &mut BTreeMap<i64, EntityDat
                     spirit_particles(t_pos, vel, ratio, strong, &a.0[*o..*o + 0x118], out);
                 }
             }
-            if strong && ratio > 0.0 && !items.is_empty() {
+            if strong && ratio > 0.0 && item_count != 0 {
                 // 0x004d0732: spirit effects: damage, life, make-blue and speed-up.
-                let k = 0.1f32 / items.len() as f32;
+                let k = 0.1f32 / item_count as f32;
                 let mut heal = 0.0f32;
                 // Weapon item records are immutable during this attack. Read them from
                 // the attacker snapshot instead of cloning its multi-kilobyte entity for
@@ -1673,8 +1675,9 @@ pub fn creature_attack(world: &mut World, entities: &mut BTreeMap<i64, EntityDat
                     }
                 } else if hit_kind != 0x1c {
                     // 0x004d0c84: the weapon's sound by the first struck item's sub type.
-                    let items = strike_items(&a_now);
-                    let mut sub: i32 = items.first().map_or(-1, |o| i32::from(a_now.0[*o + 1]));
+                    let mut sound_item_offsets = [0usize; 2];
+                    let sound_item_count = strike_items_into(a_now, &mut sound_item_offsets);
+                    let mut sub: i32 = if sound_item_count == 0 { -1 } else { i32::from(a_now.0[sound_item_offsets[0] + 1]) };
                     if a_now.0[0x58] == 0x44 {
                         sub = 0x11;
                     }
