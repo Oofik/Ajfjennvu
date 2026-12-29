@@ -257,6 +257,8 @@ pub fn tick_loop(server: Arc<Server>) {
 pub struct TickScratch {
     /// Stable entity-ID snapshot; entities may be removed while they are being updated.
     pub entity_ids: Vec<i64>,
+    /// Sorted, deduplicated player-neighbour zones reused across ticks.
+    pub active_zones: Vec<(i32, i32)>,
     /// Active buffs reused by each sequential creature update.
     pub live_buffs: Vec<cw_sim::combat::Buff>,
 }
@@ -292,7 +294,7 @@ pub fn world_tick(server: &Server, world: &mut World, entities: &mut BTreeMap<i6
     let mut rng = server.tick_rng.lock().unwrap();
     std::mem::swap(&mut world.rng, &mut rng);
     let mut scratch = server.tick_scratch.lock().unwrap();
-    let TickScratch { entity_ids, live_buffs } = &mut *scratch;
+    let TickScratch { entity_ids, live_buffs, active_zones } = &mut *scratch;
     let mut ctx = TickCtx { clock: &mut clock, projectiles: &mut projectiles, entity_ids, live_buffs, verbose: server.verbose, log_regions: true, deferred_saves: None };
     world_tick_with(&mut ctx, world, entities, states, dt, interacts, hits, passives, missions, out, &mut |_, _, _, _| {});
     std::mem::swap(&mut world.rng, &mut rng);
@@ -333,14 +335,14 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
     let player_count = world.players.len();
     // The original keeps the zones around players in a `std::set<Zone*>`, ordered by address;
     // coordinate order stands in for it.
-    let mut active: BTreeSet<(i32, i32)> = BTreeSet::new();
+    active_zones.clear();
     for player_index in 0..player_count {
         let p = world.players[player_index];
         let (zx, zy) = (zone_of(p.pos[0]), zone_of(p.pos[1]));
         for x in zx - 1..=zx + 1 {
             for y in zy - 1..=zy + 1 {
                 if world.zone(x, y).is_some() {
-                    active.insert((x, y));
+                    active_zones.push((x, y));
                 }
             }
         }
@@ -362,6 +364,8 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
             missions.push(rec);
         }
     }
+    active_zones.sort_unstable();
+    active_zones.dedup();
     apply_removals(world, entities);
     // The clients' hits (`applyHit`, 0x00532b40) and passives (0x00532be0), then the statics
     // pass (0x00533129), the spawns (0x00535702), then per creature in id order its
@@ -371,13 +375,13 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
         apply_hit(world, entities, states, h, out, &mut dirty, ctx.verbose);
     }
     apply_passives(entities, states, &passives);
-    statics_pass(world, entities, states, &active, dt, play_ms, out, &mut dirty, ctx.verbose);
+    statics_pass(world, entities, states, &active_zones.iter().copied().collect(), dt, play_ms, out, &mut dirty, ctx.verbose);
     // 0x00533b5c..0x00535702: spawn schedules and countdowns, the despawn, the players' pets,
     // orphaned pets and the dead creatures (`cw_sim::statics`).
-    cw_sim::statics::creature_pass(world, entities, states, &active, dt, out, &mut dirty, ctx.verbose);
+    cw_sim::statics::creature_pass(world, entities, states, active_zones, dt, out, &mut dirty, ctx.verbose);
     // 0x00535708: the spawns are the server's.
     if world.has_name && !world.is_client {
-        for &(zx, zy) in &active {
+        for &(zx, zy) in active_zones {
             spawn_creatures_with(world, entities, states, zx, zy, ctx.verbose);
         }
     }
