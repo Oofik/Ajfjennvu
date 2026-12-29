@@ -251,22 +251,16 @@ public final class CubeWorldActivity extends NativeActivity {
                 }
                 String name = safeZipName(entry.getName());
                 if (name == null || name.isEmpty()) {
+                    totalBytes = drainZipEntry(zip, buffer, totalBytes);
                     zip.closeEntry();
                     continue;
                 }
 
                 String lower = name.toLowerCase(Locale.ROOT);
                 // The Windows client/server executables and DLLs are not used on Android.
-                // Still count their decompressed bytes: closeEntry() drains the entry, and
-                // skipped binaries must not bypass the archive's total expansion limit.
+                // Count every decompressed byte even when the entry is skipped.
                 if (lower.endsWith(".exe") || lower.endsWith(".dll")) {
-                    int read;
-                    while ((read = zip.read(buffer)) != -1) {
-                        totalBytes += read;
-                        if (totalBytes > MAX_UNCOMPRESSED_BYTES) {
-                            throw new IOException("The extracted ZIP exceeds the 256 MB safety limit.");
-                        }
-                    }
+                    totalBytes = drainZipEntry(zip, buffer, totalBytes);
                     zip.closeEntry();
                     continue;
                 }
@@ -281,6 +275,7 @@ public final class CubeWorldActivity extends NativeActivity {
                     if (!output.isDirectory() && !output.mkdirs()) {
                         throw new IOException("Cannot create extracted folder: " + name);
                     }
+                    totalBytes = drainZipEntry(zip, buffer, totalBytes);
                 } else {
                     File parent = output.getParentFile();
                     if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
@@ -300,6 +295,17 @@ public final class CubeWorldActivity extends NativeActivity {
                 zip.closeEntry();
             }
         }
+    }
+
+    private long drainZipEntry(ZipInputStream zip, byte[] buffer, long totalBytes) throws IOException {
+        int read;
+        while ((read = zip.read(buffer)) != -1) {
+            totalBytes += read;
+            if (totalBytes > MAX_UNCOMPRESSED_BYTES) {
+                throw new IOException("The extracted ZIP exceeds the 256 MB safety limit.");
+            }
+        }
+        return totalBytes;
     }
 
     private File findGameRoot(File directory, int depth) {
