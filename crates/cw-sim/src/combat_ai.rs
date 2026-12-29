@@ -729,14 +729,21 @@ pub fn combat_update(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
             let my_pos = pos_at(&me.0);
             let mut best = cs.range * cs.range;
             let axis_range = cs.range.abs();
+            let friendly = friendly_type(me);
             // Iteration remains in ascending entity-id order, preserving tie selection.
-            // The axis-aligned range test rejects most distant entities before 3-D distance,
-            // state-map lookup, guard scaling, and the line-of-sight sweep.
+            // Reject dead, non-hostile and incompatible candidates before fixed-point distance,
+            // guard scaling and the line-of-sight sweep.
             for (&k, o) in entities.iter() {
                 if k == id {
                     continue;
                 }
                 if 0.0 >= f32_at(&o.0, 0x15c) || o.0[0x50] == 5 {
+                    continue;
+                }
+                if !is_hostile(me, o) && !(hostile == 5 && parent == 0 && feeding(o, me)) {
+                    continue;
+                }
+                if friendly && !feeding(o, me) {
                     continue;
                 }
                 let d = diff_blocks(pos_at(&o.0), my_pos);
@@ -764,13 +771,7 @@ pub fn combat_update(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
                 if !(best > dsq) {
                     continue;
                 }
-                if !is_hostile(me, o) && !(hostile == 5 && parent == 0 && feeding(o, me)) {
-                    continue;
-                }
                 if !path::line_of_sight(world, my_pos, pos_at(&o.0), true, 200.0) {
-                    continue;
-                }
-                if friendly_type(me) && !feeding(o, me) {
                     continue;
                 }
                 found = Some(k);
