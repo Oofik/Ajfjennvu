@@ -375,7 +375,7 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
         apply_hit(world, entities, states, h, out, &mut dirty, ctx.verbose);
     }
     apply_passives(entities, states, &passives);
-    statics_pass(world, entities, states, &active_zones.iter().copied().collect(), dt, play_ms, out, &mut dirty, ctx.verbose);
+    statics_pass(world, entities, states, active_zones, dt, play_ms, out, &mut dirty, ctx.verbose);
     // 0x00533b5c..0x00535702: spawn schedules and countdowns, the despawn, the players' pets,
     // orphaned pets and the dead creatures (`cw_sim::statics`).
     cw_sim::statics::creature_pass(world, entities, states, active_zones, dt, out, &mut dirty, ctx.verbose);
