@@ -250,6 +250,8 @@ pub struct GcMembers {
     pub stamina_bar: Option<NodeId>,
     /// +0x8007fc..: the six quick-bar slots (M1, M2, 1, 2, 3, 4).
     pub quick_slots: Vec<NodeId>,
+    /// Android-only extra touch action, cloned from the original ability-button PLX node.
+    pub mobile_dodge_button: Option<NodeId>,
     /// +0x800808..: their `cooldown` children.
     pub quick_cooldowns: Vec<NodeId>,
     /// +0x800838..: the six menu buttons (help F1, skills X, crafting C, inventory B, map M,
@@ -1274,6 +1276,19 @@ pub fn construct(gui: &mut Gui, plx: &mut dyn PlxLoader) -> GcMembers {
     if let Some(q) = quick_template {
         m.quick_slots.push(q);
     }
+    // Android adds a fifth mini action that the desktop quick bar has no slot for: dodge
+    // (middle mouse). Reuse the game's own abilitybutton subtree and its native text node;
+    // don't draw a substitute icon or change the six original desktop quick slots.
+    let dodge = match ability_template {
+        Some(t) => clone_subtree(gui, t, g),
+        None => gui.add_plain_node(g, "abilitybutton"),
+    };
+    gui.nodes[dodge].visible = false;
+    super::present_hud::set_named_text(gui, dodge, "info", "Dodge");
+    if let Some(cooldown) = find_node(gui, dodge, "cooldown") {
+        gui.nodes[cooldown].visible = false;
+    }
+    m.mobile_dodge_button = Some(dodge);
     // 0x00460520..0x004605bf: the background `SpriteWidget` (+0x800a18) attached to the
     // quick-item button as its "background" (0x00631460).
     let (_, bg) = attached_game_widget(gui, quick_template, "background", GameWidgetClass::Sprite);
