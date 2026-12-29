@@ -2394,11 +2394,14 @@ impl Controller {
             // position) in zones plus the player's zone.
             l.set_centre(landscape_centre([zone.0, zone.1], [self.map_pan[0], self.map_pan[1]]));
         }
-        self.shared.lock_tiles().mark_visited(zone.0, zone.1);
+        // Resolve the climate point before taking the tile mutex, then update both pieces of
+        // landscape state under one lock instead of locking the same tile map twice per frame.
+        let point = self.shared.read_world().nearest_climate_point(bx, by).map(|c| [c.x, c.y]);
+        let mut tiles = self.shared.lock_tiles();
+        tiles.mark_visited(zone.0, zone.1);
         // 0x0048d51c..0x0048d5e5 (`update`, every frame): the landscape tile of the region
         // under the player becomes visible on the far map (`MapTiles::discover_region`).
-        let point = self.shared.read_world().nearest_climate_point(bx, by).map(|c| [c.x, c.y]);
-        self.shared.lock_tiles().discover_region(point, bx, by, self.world_ms);
+        tiles.discover_region(point, bx, by, self.world_ms);
     }
 
     // -----------------------------------------------------------------------------------------
