@@ -346,8 +346,6 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
         pos: [i64_at(&e.0, 0), i64_at(&e.0, 8), i64_at(&e.0, 16)],
     }));
     let player_count = world.players.len();
-    ctx.player_positions.clear();
-    ctx.player_positions.extend(world.players.iter().map(|p| p.pos));
     // The original keeps the zones around players in a `std::set<Zone*>`, ordered by address;
     // coordinate order stands in for it.
     ctx.active_zones.clear();
@@ -390,6 +388,10 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
         apply_hit(world, entities, states, h, out, &mut dirty, ctx.verbose);
     }
     apply_passives(entities, states, &passives);
+    // Cache the players at the same point the original statics pass collected them:
+    // after removals, hit application and passives, not at the start of the world tick.
+    ctx.player_positions.clear();
+    ctx.player_positions.extend(entities.values().filter(|e| e.0[0x50] == 0).map(cw_sim::interact::pos_of));
     cw_sim::interact::statics_pass_with_scratch(world, entities, states, ctx.active_zones, ctx.player_positions, dt, play_ms, out, &mut dirty, ctx.verbose, ctx.entity_ids);
     // 0x00533b5c..0x00535702: spawn schedules and countdowns, the despawn, the players' pets,
     // orphaned pets and the dead creatures (`cw_sim::statics`).
