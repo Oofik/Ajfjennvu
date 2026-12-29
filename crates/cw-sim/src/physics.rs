@@ -302,10 +302,9 @@ pub fn move_creature(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
     let lunge = mode == 0x30 || (matches!(mode, 0x3a | 0x41 | 0x42 | 0x43 | 0xc | 0x10 | 3 | 0x3e | 0xb | 4 | 1 | 9 | 2 | 6 | 7 | 0xe | 0xd | 0xf | 0x14 | 0x13 | 0x12 | 0x11 | 5 | 0xa) && mode_time < 200);
     // 0x0053fca5: on a server every lunge; in the client's world only the local player's.
     if (world.local_player == Some(id) || !world.is_client) && lunge {
-        let me = e.clone();
-        let mypos = pos_at(&me.0);
+        let mypos = pos_at(&e.0);
         for o in entities.values() {
-            if !(f32_at(&o.0, 0x15c) > 0.0) || !is_enemy(&me, o) {
+            if !(f32_at(&o.0, 0x15c) > 0.0) || !is_enemy(e, o) {
                 continue;
             }
             let r = f32_at(&o.0, 0x70) * 0.7f32 + (scale[0] + 1.0f32);
