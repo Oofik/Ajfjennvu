@@ -48,7 +48,7 @@ use cw_sim::combat::CreatureState;
 use cw_sim::util::has_buff;
 use cw_world::inventory::Item;
 
-use super::beam::{BeamArgs, draw_beam};
+use super::beam::{BeamArgs, draw_beam_into};
 use super::math::*;
 use super::{FlashLight, ModelInfo, SceneCtx, ScenePieces, entity_pos, equip, f32_at, i32_at, i64_at, material_color, u16_at};
 use crate::particles::ParticleSystem;
@@ -584,7 +584,7 @@ pub fn living_creature(
                 sparks: false,
             };
             // 0x004b68f0.
-            out.extend(draw_beam(ctx, &args, particles, rng));
+            draw_beam_into(ctx, &args, particles, rng, out);
         }
         // 0x004b68f5..0x004b6d47: the second buff loop.
         if let Some(s) = st {
@@ -609,7 +609,7 @@ pub fn living_creature(
                 sparks: false,
             };
             // 0x004b6e7c.
-            out.extend(draw_beam(ctx, &args, particles, rng));
+            draw_beam_into(ctx, &args, particles, rng, out);
         }
         // 0x004b6e85..0x004b7085: modes 0x57/0x58: four fire whirls stacked up.
         if (mode == 0x57 || mode == 0x58) && mt < total() {
@@ -1175,7 +1175,7 @@ pub fn projectile_pass(ctx: &SceneCtx, particles: &mut ParticleSystem, rng: &mut
                         sparks: false,
                     };
                     // 0x004b8546.
-                    out.creature_extras.extend(draw_beam(ctx, &args, particles, rng));
+                    draw_beam_into(ctx, &args, particles, rng, &mut out.creature_extras);
                 }
                 model
             }
@@ -1203,7 +1203,7 @@ pub fn projectile_pass(ctx: &SceneCtx, particles: &mut ParticleSystem, rng: &mut
                     sparks: false,
                 };
                 // 0x004b8b77.
-                out.creature_extras.extend(draw_beam(ctx, &args, particles, rng));
+                draw_beam_into(ctx, &args, particles, rng, &mut out.creature_extras);
                 continue;
             }
             // 0x004b86eb.
