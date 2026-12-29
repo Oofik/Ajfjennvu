@@ -134,7 +134,7 @@ pub struct MobileHudOverlay {
     stick: [i32; 2],
     cached_size: Option<(u32, u32)>,
     cached_stick: [i32; 2],
-    vertices: Vec<Vertex>,
+    /// Vertex range for the joystick knob, which moves without rebuilding the static HUD.
     buffer: Option<wgpu::Buffer>,
     buffer_capacity: u64,
     pipeline: Option<wgpu::RenderPipeline>,
@@ -240,21 +240,21 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let w = width as f32;
         let h = height as f32;
         let l = control_layout(w, h);
+        let mut vertices = std::mem::take(&mut self.vertices);
+        vertices.clear();
         let mut mesh = MeshBuilder {
             width: w.max(1.0),
             height: h.max(1.0),
-            vertices: Vec::with_capacity(900),
+            vertices,
         };
 
-        // Left virtual joystick.
+        // Left virtual joystick. Its outer ring is static; only the knob vertices move.
         mesh.button(l.stick[0], l.stick[1], l.stick_radius);
-        let stick_x = self.stick[0] as f32 / 32767.0;
-        let stick_y = self.stick[1] as f32 / 32767.0;
-        let knob_x = l.stick[0] + stick_x * l.stick_radius * 0.40;
-        let knob_y = l.stick[1] - stick_y * l.stick_radius * 0.40;
-        mesh.disc(knob_x, knob_y, l.stick_radius * 0.34, [0.26, 0.18, 0.12, 0.76], 32);
-        mesh.ring(knob_x, knob_y, l.stick_radius * 0.34, 2.2, [0.96, 0.70, 0.43, 0.92], 32);
-        mesh.disc(knob_x, knob_y, l.stick_radius * 0.075, [1.0, 0.83, 0.62, 0.72], 20);
+        let knob_start = mesh.vertices.len();
+        mesh.disc(l.stick[0], l.stick[1], l.stick_radius * 0.34, [0.26, 0.18, 0.12, 0.76], 32);
+        mesh.ring(l.stick[0], l.stick[1], l.stick_radius * 0.34, 2.2, [0.96, 0.70, 0.43, 0.92], 32);
+        mesh.disc(l.stick[0], l.stick[1], l.stick_radius * 0.075, [1.0, 0.83, 0.62, 0.72], 20);
+        self.knob_vertices = (knob_start, mesh.vertices.len());
 
         // These are only translucent button backplates. The attack and skill artwork itself
         // is the original icon texture already rendered by the game's GUI.
@@ -265,7 +265,23 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
         self.vertices = mesh.vertices;
         self.cached_size = Some((width, height));
-        self.cached_stick = self.stick;
+        self.cached_stick = [0; 2];
+    }
+
+    /// Move only the already-built joystick knob. The old code recalculated every circle and
+    /// rebuilt all five button backplates on every joystick motion event.
+    fn update_knob(&mut self, stick: [i32; 2]) {
+        let Some((width, height)) = self.cached_size else { return };
+        let l = control_layout(width as f32, height as f32);
+        let dx = (stick[0] - self.cached_stick[0]) as f32 / 32767.0 * l.stick_radius * 0.40;
+        let dy = -((stick[1] - self.cached_stick[1]) as f32 / 32767.0) * l.stick_radius * 0.40;
+        let shift = [2.0 * dx / width.max(1) as f32, -2.0 * dy / height.max(1) as f32];
+        let (start, end) = self.knob_vertices;
+        for vertex in self.vertices.get_mut(start..end).into_iter().flatten() {
+            vertex.position[0] += shift[0];
+            vertex.position[1] += shift[1];
+        }
+        self.cached_stick = stick;
     }
 }
 
@@ -341,8 +357,11 @@ impl OverlayPass for MobileHudOverlay {
         }
 
         self.ensure_pipeline(device, target.format);
-        if self.cached_size != Some((target.width, target.height)) || self.cached_stick != self.stick {
+        if self.cached_size != Some((target.width, target.height)) {
             self.rebuild(target.width, target.height);
+        }
+        if self.cached_stick != self.stick {
+            self.update_knob(self.stick);
         }
         if self.vertices.is_empty() {
             return Vec::new();
