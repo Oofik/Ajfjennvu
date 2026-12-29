@@ -259,6 +259,8 @@ pub struct TickScratch {
     pub entity_ids: Vec<i64>,
     /// Sorted, deduplicated player-neighbour zones reused across ticks.
     pub active_zones: Vec<(i32, i32)>,
+    /// IDs deleted by the static/creature pass, reusing its deletion scratch.
+    pub gone_ids: Vec<i64>,
     /// Active buffs reused by each sequential creature update.
     pub live_buffs: Vec<cw_sim::combat::Buff>,
 }
@@ -269,6 +271,7 @@ pub struct TickCtx<'a> {
     pub entity_ids: &'a mut Vec<i64>,
     pub live_buffs: &'a mut Vec<cw_sim::combat::Buff>,
     pub active_zones: &'a mut Vec<(i32, i32)>,
+    pub gone_ids: &'a mut Vec<i64>,
     /// `--verbose`: log spawns and the combat details.
     pub verbose: bool,
     /// Print the "Missions of region .. activated." line (the dedicated server's log).
@@ -295,8 +298,8 @@ pub fn world_tick(server: &Server, world: &mut World, entities: &mut BTreeMap<i6
     let mut rng = server.tick_rng.lock().unwrap();
     std::mem::swap(&mut world.rng, &mut rng);
     let mut scratch = server.tick_scratch.lock().unwrap();
-    let TickScratch { entity_ids, live_buffs, active_zones } = &mut *scratch;
-    let mut ctx = TickCtx { clock: &mut clock, projectiles: &mut projectiles, entity_ids, live_buffs, active_zones, verbose: server.verbose, log_regions: true, deferred_saves: None };
+    let TickScratch { entity_ids, live_buffs, active_zones, gone_ids } = &mut *scratch;
+    let mut ctx = TickCtx { clock: &mut clock, projectiles: &mut projectiles, entity_ids, live_buffs, active_zones, gone_ids, verbose: server.verbose, log_regions: true, deferred_saves: None };
     world_tick_with(&mut ctx, world, entities, states, dt, interacts, hits, passives, missions, out, &mut |_, _, _, _| {});
     std::mem::swap(&mut world.rng, &mut rng);
 }
@@ -379,7 +382,7 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
     statics_pass(world, entities, states, ctx.active_zones, dt, play_ms, out, &mut dirty, ctx.verbose);
     // 0x00533b5c..0x00535702: spawn schedules and countdowns, the despawn, the players' pets,
     // orphaned pets and the dead creatures (`cw_sim::statics`).
-    cw_sim::statics::creature_pass(world, entities, states, ctx.active_zones, dt, out, &mut dirty, ctx.verbose);
+    cw_sim::statics::creature_pass_with_scratch(world, entities, states, ctx.active_zones, dt, out, &mut dirty, ctx.verbose, ctx.entity_ids, ctx.gone_ids);
     // 0x00535708: the spawns are the server's.
     if world.has_name && !world.is_client {
         for &(zx, zy) in ctx.active_zones {
