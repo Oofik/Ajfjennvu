@@ -1058,8 +1058,8 @@ fn attack_choice(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, st
                     set_mode_time(e, 0);
                     if m == 0x36 {
                         // 0x00404ec0: a leap: twice the offset (0x00402db0 mulFix by 2.0), up 15.
-                        let v: Vec<f32> = (0..3).map(|i| (t_pos[i].wrapping_sub(my_pos[i]).wrapping_mul(0x20000) / 0x10000) as f32 * K).collect();
-                        set_vec3f(&mut e.0, 0x24, [v[0], v[1], v[2]]);
+                        let v = std::array::from_fn(|i| (t_pos[i].wrapping_sub(my_pos[i]).wrapping_mul(0x20000) / 0x10000) as f32 * K);
+                        set_vec3f(&mut e.0, 0x24, v);
                         wf32(&mut e.0, 0x2c, 15.0);
                     }
                 }
@@ -1068,36 +1068,46 @@ fn attack_choice(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, st
             0x77 => {
                 // 0x00403f07: the boss's moves by its appearance parts.
                 if mode_time(e) > total(e) {
-                    let mut list: Vec<u8> = Vec::new();
+                    // At most six moves can be present. Keep the candidate list on the stack.
+                    let mut list = [0u8; 6];
+                    let mut len = 0usize;
                     let a7c = u16_at(&e.0, 0x7c);
-                    list.push(if matches!(a7c, 0x863..=0x865) { 0x45 } else { 0x44 });
+                    list[len] = if matches!(a7c, 0x863..=0x865) { 0x45 } else { 0x44 };
+                    len += 1;
                     let a86 = u16_at(&e.0, 0x86);
                     if matches!(a86, 0x867 | 0x868) {
-                        list.push(0x46);
+                        list[len] = 0x46;
+                        len += 1;
                     }
                     let a80 = u16_at(&e.0, 0x80);
-                    list.push(if matches!(a80, 0x85f | 0x860) { 0x4b } else { 0x4a });
+                    list[len] = if matches!(a80, 0x85f | 0x860) { 0x4b } else { 0x4a };
+                    len += 1;
                     let a84 = u16_at(&e.0, 0x84);
                     if matches!(a84, 0x85c | 0x85d) {
-                        list.push(0x4d);
-                        list.push(0x4e);
+                        list[len] = 0x4d;
+                        list[len + 1] = 0x4e;
+                        len += 2;
                     }
                     if matches!(a84, 0x857..=0x85b) {
-                        list.push(0x4c);
+                        list[len] = 0x4c;
+                        len += 1;
                     }
                     let m = e.0[0x58];
                     if m != 0x47 && m != 0x48 && a84 == 0x855 && world.rng.rand() % 2 != 0 {
-                        list.push(0x47);
+                        list[len] = 0x47;
+                        len += 1;
                     }
                     let m = e.0[0x58];
                     if m != 0x47 && m != 0x48 && a84 == 0x856 && world.rng.rand() % 2 != 0 {
-                        list.push(0x48);
+                        list[len] = 0x48;
+                        len += 1;
                     }
                     if e.0[0x58] != 0x49 {
-                        list.push(0x49);
+                        list[len] = 0x49;
+                        len += 1;
                     }
-                    if !list.is_empty() {
-                        let m = pick(world, &list);
+                    if len != 0 {
+                        let m = pick(world, &list[..len]);
                         set_mode(e, m);
                         set_mode_time(e, 0);
                     }
