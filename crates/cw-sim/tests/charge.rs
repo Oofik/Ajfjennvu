@@ -39,8 +39,9 @@ fn ranger(mode: u8) -> (World, BTreeMap<i64, EntityData>, BTreeMap<i64, Creature
 fn slice(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, out: &mut ServerUpdate) {
     let mut projectiles = Vec::new();
     let mut dirty = BTreeSet::new();
+    let mut sneak_zones = Vec::new();
     if cw_sim::update::update_creature(world, entities, states, &mut projectiles, &mut dirty, 1, 20, out) {
-        cw_sim::physics::move_creature(world, entities, states, 1, 20, out);
+        cw_sim::physics::move_creature(world, entities, states, &mut sneak_zones, 1, 20, out);
     }
 }
 
