@@ -374,7 +374,7 @@ pub struct GcMembers {
     /// then the hair-colour palette's hit node (callback 0x0042b8b0).
     pub style_arrows: Vec<(WidgetId, super::character_style::Arrow)>,
     /// `OptionsWidget+0x170..+0x1c4`: the 22 arrow buttons (ctor 0x004cf3c0) as
-    /// `(widget, row of [`super::options_menu::ROWS`], right arrow)`, `LEFT_PRESS` (2).
+    /// `(widget, row of [`crate::ui::options_menu::ROWS`], right arrow)`, `LEFT_PRESS` (2).
     pub option_arrows: Vec<(WidgetId, usize, bool)>,
     /// `OptionsWidget+0x1c8 / +0x1cc / +0x1d0`: Apply / OK / Cancel (`button2` clones),
     /// `LEFT_PRESS` (2).
@@ -788,14 +788,14 @@ fn style_widget_parts(gui: &mut Gui, m: &mut GcMembers, w: WidgetId, left: Optio
 }
 
 /// `OptionsWidget::OptionsWidget` 0x004cf3c0, the node part: 22 arrows (`+0x170..+0x1c4`,
-/// left/right per row of [`super::options_menu::ROWS`]) and three `button2` clones
+/// left/right per row of [`crate::ui::options_menu::ROWS`]) and three `button2` clones
 /// (`Node::clone(widgetNode)` 0x006326d0) sized 110x15 (0x0062c570) with the texts "Apply",
 /// "OK", "Cancel" (`Node::setText` 0x00636ad0), each `LEFT_PRESS` → 0x004d4470 / 0x004d4650 /
 /// 0x004d4510 (0x004cf2a0).
 fn options_widget_parts(gui: &mut Gui, m: &mut GcMembers, w: WidgetId, left: Option<NodeId>, right: Option<NodeId>, button2: Option<NodeId>) {
     use super::options_menu::OptionsButton;
     let wn = gui.widgets[w].node;
-    for row in 0..super::options_menu::ROWS.len() {
+    for row in 0..crate::ui::options_menu::ROWS.len() {
         for (right_arrow, t, name) in [(false, left, "leftbutton"), (true, right, "rightbutton")] {
             if let Some((n, aw)) = arrow_clone(gui, t, wn, name) {
                 let off = 0x170 + 8 * row as u32 + if right_arrow { 4 } else { 0 };
@@ -1807,7 +1807,7 @@ mod tests {
         assert_eq!(gui.nodes[m.char_small.unwrap()].name, "smallbutton");
         // Ten style arrows plus the palette, 22 option arrows, Apply / OK / Cancel.
         assert_eq!(m.style_arrows.len(), 11);
-        assert_eq!(m.option_arrows.len(), super::options_menu::ROWS.len() * 2);
+        assert_eq!(m.option_arrows.len(), crate::ui::options_menu::ROWS.len() * 2);
         assert_eq!(m.option_buttons.len(), 3);
         let ok = gui.widgets[m.option_buttons[1].0].node;
         assert!(texts(&gui, ok).iter().all(|s| s == "OK"));
