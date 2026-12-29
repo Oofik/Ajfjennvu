@@ -5,6 +5,11 @@ on:
     branches: [android-port]
   workflow_dispatch:
 
+# Superseded commits on this branch should not keep compiling old APKs.
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
