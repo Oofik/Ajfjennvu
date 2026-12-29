@@ -315,7 +315,7 @@ pub fn static_effect_snapshot_with_scratch(world: &mut World, entities: &mut BTr
             d = [d[0] * 2.0f32, d[1] * 2.0f32, d[2] * 2.0f32];
         }
         // 0x00533a3f: spawnLevel(x, y) - 1, times 0.25, `pow(2, .)` (0x004055a0) times 10.
-        let lvl = world.spawn_level(s.x, s.y).wrapping_sub(1);
+        let lvl = world.spawn_level(s.position[0], s.position[1]).wrapping_sub(1);
         let mut dmg = (pow(2.0, f64::from(lvl as f32 * 0.25f32)) as f32) * 10.0f32;
         if s.kind == 8 {
             dmg *= 5.0f32;
