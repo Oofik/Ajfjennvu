@@ -147,6 +147,8 @@ pub struct MobileHudOverlay {
     vertices: Vec<Vertex>,
     buffer: Option<wgpu::Buffer>,
     buffer_capacity: u64,
+    /// CPU-side HUD vertices changed since the last GPU upload.
+    buffer_dirty: bool,
     pipeline: Option<wgpu::RenderPipeline>,
     pipeline_format: Option<wgpu::TextureFormat>,
 }
@@ -278,6 +280,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         self.vertices = mesh.vertices;
         self.cached_size = Some((width, height));
         self.cached_stick = [0; 2];
+        self.buffer_dirty = true;
     }
 
     /// Move only the already-built joystick knob. The old code recalculated every circle and
@@ -294,6 +297,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             vertex.position[1] += shift[1];
         }
         self.cached_stick = stick;
+        self.buffer_dirty = true;
     }
 }
 
@@ -390,9 +394,14 @@ impl OverlayPass for MobileHudOverlay {
                 mapped_at_creation: false,
             }));
             self.buffer_capacity = capacity;
+            self.buffer_dirty = true;
+        }
+        if self.buffer_dirty {
+            let buffer = self.buffer.as_ref().expect("buffer was allocated");
+            queue.write_buffer(buffer, 0, bytes);
+            self.buffer_dirty = false;
         }
         let buffer = self.buffer.as_ref().expect("buffer was allocated");
-        queue.write_buffer(buffer, 0, bytes);
 
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("mobile touch HUD"),
