@@ -347,6 +347,8 @@ pub struct Controller {
     pub world_ms: i32,
     /// `+0x8006e8`: the last frame's duration.
     pub frame_ms: i32,
+    /// Per-tick entity ID and buff scratch, reused across client world-tick slices.
+    tick_scratch: cw_server::server::TickScratch,
     /// Per ring record: the distance key `+0x6c` render keeps between frames.
     chunk_keys: Vec<f32>,
     /// Per-frame chunk resource handles; retain capacity instead of allocating at every present.
@@ -592,6 +594,7 @@ impl Controller {
             scene: SceneState::default(),
             world_ms: 0,
             frame_ms: 0,
+            tick_scratch: cw_server::server::TickScratch::default(),
             chunk_keys: Vec::new(),
             render_chunks: Vec::new(),
             ring_snapshot: Vec::new(),
@@ -2116,11 +2119,23 @@ impl Controller {
             let mut slice = ServerUpdate::default();
             let mut missions = Vec::new();
             let walk = &mut self.walk;
+            let tick_scratch = &mut self.tick_scratch;
+            let clock = &mut self.clock;
+            let projectiles = &mut self.projectiles;
+            let deferred_saves = &mut self.deferred_saves;
             let mut hook = |_w: &World, entities: &BTreeMap<i64, EntityData>, states: &BTreeMap<i64, CreatureState>, cid: i64| {
                 advance_walk(walk, entities, states, cid, step);
             };
             {
-                let mut ctx = cw_server::server::TickCtx { clock: &mut self.clock, projectiles: &mut self.projectiles, verbose: false, log_regions: false, deferred_saves: Some(&mut self.deferred_saves) };
+                let mut ctx = cw_server::server::TickCtx {
+                    clock,
+                    projectiles,
+                    entity_ids: &mut tick_scratch.entity_ids,
+                    live_buffs: &mut tick_scratch.live_buffs,
+                    verbose: false,
+                    log_regions: false,
+                    deferred_saves: Some(deferred_saves),
+                };
                 cw_server::server::world_tick_with(&mut ctx, world, entities, states, step, std::mem::take(&mut interacts), Vec::new(), Vec::new(), &mut missions, &mut slice, &mut hook);
             }
             // The region activations and discoveries of the player loop join the tick's
