@@ -201,7 +201,14 @@ fn static_beam(s: &Static, clock: i32) -> BeamArgs {
 /// shader's current alpha in the original (the previous far entry's fade); here it is this
 /// static's own fade.
 pub fn draw_static(ctx: &SceneCtx, s: &Static, _zone: (i32, i32), _index: usize, dist2: f32, far: f32, near: f32) -> Vec<ModelDraw> {
-    draw_static_with(ctx, s, dist2, far, near, ctx.world_material, fade(dist2, far, near))
+    let mut out = Vec::new();
+    draw_static_into(ctx, s, dist2, far, near, &mut out);
+    out
+}
+
+/// Append a static's model draws into a reusable output vector.
+pub fn draw_static_into(ctx: &SceneCtx, s: &Static, dist2: f32, far: f32, near: f32, out: &mut Vec<ModelDraw>) {
+    draw_static_with_into(ctx, s, dist2, far, near, ctx.world_material, fade(dist2, far, near), out);
 }
 
 /// The fade of `0x004c0403`: 1 within `near` (`comiss dist2, near²; jbe`), then
@@ -245,8 +252,13 @@ fn open_amount(s: &Static, closing: f32) -> f32 {
 ///
 /// The main draw's alpha is the fade ([`fade`]).
 fn draw_static_with(ctx: &SceneCtx, s: &Static, dist2: f32, far: f32, near: f32, material: [f32; 4], alpha_state: f32) -> Vec<ModelDraw> {
-    let gc = ctx.gc;
     let mut out = Vec::new();
+    draw_static_with_into(ctx, s, dist2, far, near, material, alpha_state, &mut out);
+    out
+}
+
+fn draw_static_with_into(ctx: &SceneCtx, s: &Static, dist2: f32, far: f32, near: f32, material: [f32; 4], alpha_state: f32, out: &mut Vec<ModelDraw>) {
+    let gc = ctx.gc;
     let kind = s.kind as i32;
     let pos = [s.x, s.y, s.z];
     let rt = render_translation(pos, gc.camera.render_offset);
@@ -288,7 +300,7 @@ fn draw_static_with(ctx: &SceneCtx, s: &Static, dist2: f32, far: f32, near: f32,
         // 0x004bee47: `GC+0x800724[11]`.
         model = static_model(ctx, 11);
     }
-    let Some(model) = model else { return out };
+    let Some(model) = model else { return };
     let mut m = identity();
     // 0x004bee94..0x004bf2d0: lifts.
     let lift = match kind {
@@ -340,7 +352,6 @@ fn draw_static_with(ctx: &SceneCtx, s: &Static, dist2: f32, far: f32, near: f32,
         set_white: None,
         mirrored: false,
     });
-    out
 }
 
 /// `0x004bbd80(center, color_a, color_b, time, …, radius, size, count)`: flames, `count`
