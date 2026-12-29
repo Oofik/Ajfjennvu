@@ -141,9 +141,9 @@ pub fn zone_objects(
                 }
                 // The shader's alpha before the call: the last draw's (see `draw_static_with`).
                 let alpha = objects.last().map_or(1.0, |d| d.alpha);
-                let draws = draw_static_with(ctx, s, dist2, ctx.static_far, ctx.static_near, material, alpha);
-                let alpha = draws.last().map_or(alpha, |d| d.alpha);
-                objects.extend(draws);
+                let start = objects.len();
+                draw_static_with_into(ctx, s, dist2, ctx.static_far, ctx.static_near, material, alpha, objects);
+                let alpha = objects.get(start..).and_then(|draws| draws.last()).map_or(alpha, |d| d.alpha);
                 // 0x004b3169: camp fire: flames at the centre, red to yellow, radius 0.8,
                 // size 0.2, 20 cubes.
                 if s.kind == 0x41 {
