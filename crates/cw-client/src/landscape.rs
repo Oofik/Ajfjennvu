@@ -595,6 +595,7 @@ impl LandscapeBuilder {
 
 enum Msg {
     Centre([i32; 2]),
+    Paused(bool),
     Stop,
 }
 
@@ -623,6 +624,11 @@ impl LandscapeWorker {
         let _ = self.tx.send(Msg::Centre(centre));
     }
 
+    /// Pause expensive map-tile generation while Android is backgrounded.
+    pub fn set_paused(&self, paused: bool) {
+        let _ = self.tx.send(Msg::Paused(paused));
+    }
+
     /// Stops and joins the worker (`GameController+0x800584` cleared).
     pub fn stop(mut self) {
         let _ = self.tx.send(Msg::Stop);
@@ -644,13 +650,24 @@ impl Drop for LandscapeWorker {
 fn run(world: Arc<RwLock<World>>, gate: Arc<FrameGate>, tiles: Arc<Mutex<MapTiles>>, mut centre: [i32; 2], rx: Receiver<Msg>) {
     let mut builder = LandscapeBuilder::new();
     let mut last_evict = Instant::now();
+    let mut paused = false;
     loop {
         loop {
             match rx.try_recv() {
                 Ok(Msg::Centre(c)) => centre = c,
+                Ok(Msg::Paused(value)) => paused = value,
                 Ok(Msg::Stop) | Err(TryRecvError::Disconnected) => return,
                 Err(TryRecvError::Empty) => break,
             }
+        }
+        if paused {
+            match rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(Msg::Centre(c)) => centre = c,
+                Ok(Msg::Paused(value)) => paused = value,
+                Ok(Msg::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+            }
+            continue;
         }
         // The world's read lock per unit of work (`LandscapeBuilder::iterate_with`).
         builder.iterate_with(
