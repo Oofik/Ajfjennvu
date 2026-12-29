@@ -217,11 +217,8 @@ pub fn sneak_guard(world: &World, others: &BTreeMap<i64, EntityData>, zones: &[(
     let p1 = pow(f64::from(tod), 2.0) as f32;
     let dark = pow(f64::from(1.0f32 - p1), 2.0) as f32;
     let mut exposure = light_at(world, pos) * dark;
-    // Performance note for a future optimiser: the zone set is rebuilt per sneaking creature;
-    // the original builds it once at the start of the tick.
-    // `zones` is the world tick's already sorted/deduplicated 3x3 neighbourhood of every
-    // player. Reusing it avoids rebuilding a BTreeSet and rechecking loaded zones per sneaking
-    // creature.
+    // The original rebuilds the loaded 3x3 player-neighbour set immediately before each
+    // sneaking creature is moved. The caller preserves that timing with a retained sorted Vec.
     for &(zx, zy) in zones {
         let Some(z) = world.zone(zx, zy) else { continue };
         // 0x0053f4a0: the props.
