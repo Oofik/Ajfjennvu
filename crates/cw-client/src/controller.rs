@@ -364,6 +364,7 @@ pub struct Controller {
     /// Scene draw lists reused between frames.
     scene_pieces_scratch: scene::ScenePieces,
     frame_scratch: cw_render::frame::FrameCommands,
+    creature_inputs_scratch: Vec<CreatureInput>,
     /// Per-frame creature records for the world map/minimap, retaining vector capacity.
     map_creatures_scratch: Vec<cw_render::map::MapCreature>,
     /// Viewport used for the last mobile quick-slot layout.
@@ -610,6 +611,7 @@ impl Controller {
             map_meshes: Vec::new(),
             scene_pieces_scratch: scene::ScenePieces::default(),
             frame_scratch: cw_render::frame::FrameCommands::default(),
+            creature_inputs_scratch: Vec::new(),
             map_creatures_scratch: Vec::new(),
             mobile_hud_screen: None,
             dirty_zones: std::collections::BTreeSet::new(),
@@ -2568,7 +2570,8 @@ impl Controller {
         // The creature bodies: the pose object `creature+0x1498` per creature
         // (0x004b4ef0..0x004b5db2).
         let poses_scope = profile::scope(Phase::Poses);
-        let creatures = self.pose_creatures(&nw.entities, &nw.states, &pieces.creature_order, &pieces.body_materials, &mut pieces.creature_extras);
+        let mut creatures = std::mem::take(&mut self.creature_inputs_scratch);
+        self.pose_creatures_into(&nw.entities, &nw.states, &pieces.creature_order, &pieces.body_materials, &mut pieces.creature_extras, &mut creatures);
         drop(poses_scope);
         let build_scope = profile::scope(Phase::BuildFrame);
         let player_position = nw.entities.get(&self.player.id).map(scene::entity_pos).unwrap_or([0; 3]);
@@ -2716,6 +2719,7 @@ impl Controller {
         };
         // Return the frame-owned draw vectors to the scene scratch object. Their capacities
         // then survive the next gather instead of being dropped after every present.
+        self.creature_inputs_scratch = std::mem::take(&mut inputs.creatures);
         pieces.visible_chunks = std::mem::take(&mut inputs.visible_chunks);
         pieces.chunk_props = std::mem::take(&mut inputs.chunk_props);
         pieces.objects = std::mem::take(&mut inputs.objects);
@@ -2774,8 +2778,10 @@ impl Controller {
     /// animation time is the entity's mode time (`+0x5c`), the mode from `anim_mode_for`
     /// (0x004b4ef0), the render position and rotation the tick smooths, the render origin
     /// `GC+0x1d8/+0x1e0`.
-    fn pose_creatures(&mut self, entities: &BTreeMap<i64, EntityData>, states: &BTreeMap<i64, CreatureState>, order: &[i64], body_materials: &BTreeMap<i64, [f32; 4]>, extras: &mut Vec<ModelDraw>) -> Vec<CreatureInput> {
-        let mut out = Vec::with_capacity(body_materials.len());
+    fn pose_creatures_into(&mut self, entities: &BTreeMap<i64, EntityData>, states: &BTreeMap<i64, CreatureState>, order: &[i64], body_materials: &BTreeMap<i64, [f32; 4]>, extras: &mut Vec<ModelDraw>, out: &mut Vec<CreatureInput>) {
+        let reusable_len = out.len();
+        out.reserve(body_materials.len().saturating_sub(out.capacity()));
+        let mut cursor = 0usize;
         for &id in order {
             // The creature pass inserts a material only after HP, frustum/range and white-clear
             // tests have all passed. This is the exact body-draw list, so reject culled/dead
@@ -2827,18 +2833,18 @@ impl Controller {
             // before it), for a creature that pass drew.
             let models = &self.models;
             scene::creatures::posed_spirit_cubes(models.particle_cube(), e, &pose, |n| models.info(n as i32), color, extras);
-            let parts: Vec<ModelDraw> = pose
-                .parts
-                .iter()
-                .map(|p| {
-                    let mut d = ModelDraw::new(0x004128f0, p.model, to_d3d(&p.matrix.to_cols_array()), p.color);
-                    d.shininess = p.shine;
-                    d.mirrored = p.mirrored;
-                    d
-                })
-                .collect();
+            // Reuse each draw-order slot's part buffer; the old per-creature `collect()`
+            // allocated a fresh Vec of ModelDraw records every frame.
+            let mut parts = if cursor < reusable_len { std::mem::take(&mut out[cursor].parts) } else { Vec::new() };
+            parts.clear();
+            parts.extend(pose.parts.iter().map(|p| {
+                let mut d = ModelDraw::new(0x004128f0, p.model, to_d3d(&p.matrix.to_cols_array()), p.color);
+                d.shininess = p.shine;
+                d.mirrored = p.mirrored;
+                d
+            }));
             let f = |o: usize| f32::from_le_bytes(e.0[o..o + 4].try_into().unwrap());
-            out.push(CreatureInput {
+            let record = CreatureInput {
                 id,
                 position: scene::entity_pos(e),
                 height: f(0x78),
@@ -2850,14 +2856,20 @@ impl Controller {
                 velocity: [f(0x24), f(0x28), f(0x2c)],
                 afterimage: AfterimageFields::default(),
                 parts,
-            });
+            };
+            if cursor < reusable_len {
+                out[cursor] = record;
+            } else {
+                out.push(record);
+            }
+            cursor += 1;
         }
+        out.truncate(cursor);
         self.poses.retain(|k, _| entities.contains_key(k));
         // A deleted creature takes its pose object (and its flag) with it.
         self.scene.pose_parts.retain(|k, _| entities.contains_key(k));
         self.scene.poses.retain(|k, _| entities.contains_key(k));
         self.scene.explode_pending.retain(|k| entities.contains_key(k));
-        out
     }
 
     /// `GameController::~GameController` 0x00466d90: the threads stopped, the connection
