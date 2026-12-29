@@ -507,7 +507,7 @@ pub fn player_pets_with_scratch(world: &mut World, entities: &mut BTreeMap<i64, 
         if item[0] != 0x13 {
             // 0x005346c6
             let pet = states.get(&pid).map_or(0, |s| s.pet);
-            let found = entities.contains_key(&pet);
+            let found = pet != 0 && entities.contains_key(&pet);
             if found && states.get(&pet).is_some_and(|s| s.buffs.iter().any(|b| b[0] == 7)) {
                 continue;
             }
@@ -580,7 +580,8 @@ pub fn orphan_pets_with_scratch(world: &World, entities: &mut BTreeMap<i64, Enti
     for id in ids.iter().copied() {
         // 0x00534818: `findEntity(o+0x11c8)`, then `o == world+0xb8 && pet`.
         let pet_id = states.get(&id).map_or(0, |s| s.pet);
-        if world.local_player == Some(id)
+        if pet_id != 0
+            && world.local_player == Some(id)
             && let Some(pet) = entities.get(&pet_id)
         {
             let (level, xp) = (u16_at(&pet.0, 0x180), i32_at(&pet.0, 0x184));
@@ -596,7 +597,7 @@ pub fn orphan_pets_with_scratch(world: &World, entities: &mut BTreeMap<i64, Enti
             continue;
         }
         let owner = i64_at(&o.0, 0x188);
-        if !entities.contains_key(&owner) || states.get(&owner).map_or(0, |s| s.pet) == id {
+        if owner == 0 || !entities.contains_key(&owner) || states.get(&owner).map_or(0, |s| s.pet) == id {
             continue;
         }
         let e = entities.get_mut(&id).expect("pet");
@@ -805,6 +806,9 @@ pub fn dead_creatures_with_target_scratch(world: &mut World, entities: &mut BTre
         w32(&mut o.0, 0x5c, mt as u32);
         if o.0[0x50] == 5 {
             let owner = i64_at(&o.0, 0x188);
+            if owner == 0 {
+                continue;
+            }
             let Some(ow) = entities.get(&owner) else { continue };
             if mt < 20000 {
                 continue;
@@ -879,6 +883,9 @@ pub fn creature_pass_with_target_scratch(world: &mut World, entities: &mut BTree
 pub fn sync_local_pet_item(world: &World, entities: &mut BTreeMap<i64, EntityData>, states: &BTreeMap<i64, CreatureState>) {
     let Some(id) = world.local_player else { return };
     let pet_id = states.get(&id).map_or(0, |s| s.pet);
+    if pet_id == 0 {
+        return;
+    }
     let Some(pet) = entities.get(&pet_id) else { return };
     let (level, xp) = (u16_at(&pet.0, 0x180), i32_at(&pet.0, 0x184));
     let it = 0x2f0 + 12 * 0x118;
@@ -899,7 +906,7 @@ pub fn client_pet_owners(entities: &BTreeMap<i64, EntityData>, states: &mut BTre
             continue;
         }
         let owner = i64_at(&c.0, 0x188);
-        if entities.contains_key(&owner) {
+        if owner != 0 && entities.contains_key(&owner) {
             states.entry(owner).or_default().pet = *id;
         }
     }
