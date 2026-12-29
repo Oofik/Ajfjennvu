@@ -359,6 +359,7 @@ pub struct Controller {
     render_lights: Vec<passes::PointLightSource>,
     render_stars: Vec<[f32; 4]>,
     map_meshes: Vec<(ModelRef, Option<cw_render::mesh::ModelMesh>)>,
+    /// Viewport used for the last mobile quick-slot layout.
     /// Zones the tick changed, to mark for remeshing after the world lock is released.
     dirty_zones: std::collections::BTreeSet<(i32, i32)>,
     /// The join asked for every chunk to be remeshed.
@@ -598,6 +599,7 @@ impl Controller {
             render_lights: Vec::new(),
             render_stars: Vec::new(),
             map_meshes: Vec::new(),
+            mobile_hud_screen: None,
             dirty_zones: std::collections::BTreeSet::new(),
             remesh_all: false,
             map_state: cw_render::map::MapState::default(),
@@ -2512,8 +2514,9 @@ impl Controller {
             self.ui.set_visible(g, pieces.gui.hud);
         }
         #[cfg(target_os = "android")]
-        if pieces.hud_visible {
+        if pieces.hud_visible && self.mobile_hud_screen != Some(self.screen) {
             crate::mobile_hud::layout_game_ui(&mut self.ui, [self.screen[0] as f32, self.screen[1] as f32]);
+            self.mobile_hud_screen = Some(self.screen);
         }
         for (i, c) in self.scene.chunks.iter().enumerate() {
             if let Some(k) = self.chunk_keys.get_mut(i) {
