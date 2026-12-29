@@ -628,7 +628,6 @@ pub fn apply_hit(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, st
                 }
             } else if hit_type == 5 {
                 let st = states.entry(tid).or_default();
-                let mut records = Vec::new();
                 for b in &mut st.buffs {
                     if b[0] == 6 {
                         let v = f32_at(b, 4) - damage;
@@ -638,10 +637,11 @@ pub fn apply_hit(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, st
                         } else {
                             wf32(b, 4, v);
                         }
-                        records.push(passive_record(aid, tid, b));
+                        // Append directly to the outgoing update instead of allocating a
+                        // temporary Vec for the few shield records changed by this hit.
+                        out.passives.push(passive_record(aid, tid, b));
                     }
                 }
-                out.passives.extend(records);
             } else {
                 let can = damageable(&entities[&tid]) && attacker.as_ref().is_none_or(damageable);
                 if can {
