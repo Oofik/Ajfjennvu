@@ -1369,7 +1369,7 @@ pub fn gather_scene_into(
     };
     let mut effects = std::mem::take(&mut out.pass_effects);
     effects.clear();
-    creatures::creature_pass_with(&ctx, &inputs, particles, rng, &mut out, &mut effects);
+    creatures::creature_pass_with(&ctx, &inputs, particles, rng, out, &mut effects);
     // 0x004b7db6..0x004b8138: particles, double-sided.
     particles.draw_into(
         &mut out.creature_extras,
@@ -1381,7 +1381,7 @@ pub fn gather_scene_into(
         models.particle_cube(),
     );
     // 0x004b8138..0x004b8bb9: projectiles, after the particles.
-    creatures::projectile_pass(&ctx, particles, rng, &mut out);
+    creatures::projectile_pass(&ctx, particles, rng, out);
     // 0x004b8bc7..0x004ba13e.
     fx::shadows_into(&ctx, &mut out.shadows);
     fx::ribbons_into(&ctx, &mut out.ribbons);
