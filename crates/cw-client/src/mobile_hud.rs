@@ -135,6 +135,9 @@ pub struct MobileHudOverlay {
     cached_size: Option<(u32, u32)>,
     cached_stick: [i32; 2],
     /// Vertex range for the joystick knob, which moves without rebuilding the static HUD.
+    knob_vertices: (usize, usize),
+    /// Retained vertex geometry for the full mobile overlay.
+    vertices: Vec<Vertex>,
     buffer: Option<wgpu::Buffer>,
     buffer_capacity: u64,
     pipeline: Option<wgpu::RenderPipeline>,
