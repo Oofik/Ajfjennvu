@@ -653,12 +653,19 @@ fn build_model(ctx: &SceneCtx, key: i32) -> Option<ModelInfo> {
 /// ([`build_model`]) of the local player's `entity+0x17d` at the block the aim ray hits,
 /// see [`target_marker_draw`].
 pub fn target_marker(ctx: &SceneCtx) -> Vec<ModelDraw> {
+    let mut out = Vec::new();
+    target_marker_into(ctx, &mut out);
+    out
+}
+
+/// Append the optional build-mode target marker to an existing frame draw vector.
+pub fn target_marker_into(ctx: &SceneCtx, out: &mut Vec<ModelDraw>) {
     let gc = ctx.gc;
-    let Some(e) = ctx.entities.get(&gc.player) else { return Vec::new() };
+    let Some(e) = ctx.entities.get(&gc.player) else { return };
     // 0x004b3351: `movsx creature+0x18d`.
     let key = (e.0[0x17d] as i8) as i32;
-    let Some(model) = build_model(ctx, key) else { return Vec::new() };
-    vec![target_marker_draw(e, model, gc.clock_ms, gc.camera.render_offset)]
+    let Some(model) = build_model(ctx, key) else { return };
+    out.push(target_marker_draw(e, model, gc.clock_ms, gc.camera.render_offset));
 }
 
 /// The marker draw of `0x004b336a..0x004b35cf`:
