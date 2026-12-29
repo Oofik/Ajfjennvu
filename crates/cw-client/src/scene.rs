@@ -545,9 +545,23 @@ pub fn chunk_walk(
     sounds: &mut Vec<SoundCue>,
 ) -> Vec<SceneLight> {
     let mut lights = Vec::new();
+    chunk_walk_into(gc, daylight, dt_ms, rng, sounds, &mut lights);
+    lights
+}
+
+/// Fill static-emitter lights into caller-owned storage.
+pub fn chunk_walk_into(
+    gc: &mut SceneState,
+    daylight: f32,
+    dt_ms: i32,
+    rng: &mut MsvcRand,
+    sounds: &mut Vec<SoundCue>,
+    lights: &mut Vec<SceneLight>,
+) {
+    lights.clear();
     let w = gc.window;
     if w.size <= 0 {
-        return lights;
+        return;
     }
     let dist = draw_distance(&gc.camera);
     // These are frame-constant. Cloning the camera inside the nested chunk loop copied it
@@ -597,7 +611,6 @@ pub fn chunk_walk(
             }
         }
     }
-    lights
 }
 
 /// `true` when `(phase + clock) / period` differs from `(phase + clock + dt) / period`: the
@@ -763,15 +776,26 @@ fn light(position: [i64; 3], radius: f32, color: [f32; 3], camera: [i64; 3]) -> 
 /// emitter lights of [`chunk_walk`] in front) `std::sort` by distance, near first
 /// (`0x004abae0`, VC11 introsort: ties keep the original's arrangement).
 pub fn gather_lights(ctx: &SceneCtx, emitter_lights: Vec<SceneLight>, timer: &mut i32) -> (Vec<SceneLight>, Vec<PointLightSource>) {
+    let mut all = emitter_lights;
+    let mut dynamic = Vec::new();
+    let mut timer = *timer;
+    gather_lights_into(ctx, &mut all, &mut dynamic, &mut timer);
+    *timer = timer;
+    (all, dynamic)
+}
+
+/// Append dynamic lights directly to the emitter list, then sort the combined list in place.
+/// The dynamic-only upload list is derived from the appended suffix without a second light Vec.
+pub fn gather_lights_into(ctx: &SceneCtx, all: &mut Vec<SceneLight>, sources: &mut Vec<PointLightSource>, timer: &mut i32) {
     let gc = ctx.gc;
     let cam = gc.camera.position;
-    let mut dynamic = Vec::new();
+    let dynamic_start = all.len();
     // 0x004af353..0x004af486: projectiles of kind 1 (fireballs): (0.5, 0.5, 0.2) × `+0x4c`,
     // radius 16.
     for p in ctx.projectiles {
         if p.kind == 1 {
             let r = p.radius;
-            dynamic.push(light(p.pos, 16.0, [0.5 * r, 0.5 * r, 0.2 * r], cam));
+            all.push(light(p.pos, 16.0, [0.5 * r, 0.5 * r, 0.2 * r], cam));
         }
     }
     // 0x004af486..0x004af5c5: flash lights, colour × max(0, 1 - age / duration).
@@ -784,7 +808,7 @@ pub fn gather_lights(ctx: &SceneCtx, emitter_lights: Vec<SceneLight>, timer: &mu
     }
     // 0x004af5c5..0x004b06f3: the creatures, in map order.
     for (&id, e) in ctx.entities {
-        creature_lights(ctx, id, e, &mut dynamic);
+        creature_lights(ctx, id, e, all);
     }
     // 0x004b06f3..0x004b0756: the 100 ms timer.
     *timer = timer.wrapping_add(ctx.dt_ms);
@@ -792,12 +816,10 @@ pub fn gather_lights(ctx: &SceneCtx, emitter_lights: Vec<SceneLight>, timer: &mu
         *timer = 0;
     }
     // 0x004b0756..0x004b0e42: zones around the local player.
-    zone_lights(ctx, &mut dynamic);
-    let sources = dynamic.iter().map(SceneLight::source).collect();
-    let mut all = emitter_lights;
-    all.extend(dynamic);
-    cw_math::sort::msvc_sort(&mut all, |a, b| a.distance < b.distance);
-    (all, sources)
+    zone_lights(ctx, all);
+    sources.clear();
+    sources.extend(all[dynamic_start..].iter().map(SceneLight::source));
+    cw_math::sort::msvc_sort(all, |a, b| a.distance < b.distance);
 }
 
 /// `0x004af602..0x004b06b3`: the lights one living creature carries.
@@ -1248,7 +1270,7 @@ pub fn gather_scene_into(
     let mut sounds = Vec::new();
     let d = daylight(gc.time_of_day_ms);
     // 0x004ac4c7..0x004ad434.
-    let emitter_lights = chunk_walk(gc, d, dt_ms, rng, &mut sounds);
+    chunk_walk_into(gc, d, dt_ms, rng, &mut sounds, &mut out.lights);
     match gc.mode {
         // 0x004ad43a..0x004ad67f: the loading screen draws the GUI only.
         cw_render::passes::FrameMode::GuiOnly => {
@@ -1304,9 +1326,7 @@ pub fn gather_scene_into(
         dt_ms,
     };
     // 0x004af353..0x004b0e84.
-    let (lights, dynamic) = gather_lights(&ctx, emitter_lights, &mut timer);
-    out.lights = lights;
-    out.dynamic_lights = dynamic;
+    gather_lights_into(&ctx, &mut out.lights, &mut out.dynamic_lights, &mut timer);
     // 0x004b1a6b..0x004b21ac.
     let mut far = std::mem::take(&mut out.far_entries);
     terrain_props_into(&ctx, &visible, particles, rng, &mut far, &mut out.chunk_props);
