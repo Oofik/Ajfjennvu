@@ -271,6 +271,10 @@ pub fn static_effect(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
 
 #[allow(clippy::too_many_arguments)]
 pub fn static_effect_with_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, s: &Static, play_ms: i32, dt: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool, ids: &mut Vec<i64>) {
+    // Standalone callers get the same full, sorted target snapshot the statics pass normally
+    // builds once and shares across all traps.
+    ids.clear();
+    ids.extend(entities.keys().copied());
     let effect = StaticEffectInfo::from(s);
     static_effect_snapshot_with_scratch(world, entities, states, &effect, play_ms, dt, out, dirty, verbose, ids);
 }
