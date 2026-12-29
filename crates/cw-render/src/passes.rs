@@ -1971,7 +1971,13 @@ pub fn build_frame(inputs: &RenderInputs) -> FrameCommands {
 
     // 0x004ac4c7..0x004ad434: visible chunks (previous frame's planes). The emitter lights
     // of the same walk come with `inputs.lights` from the gatherer.
-    let visible = collect_visible_chunks(inputs, &inputs.previous_frustum);
+    // The map-screen path returns before terrain/objects/water; don't walk and sort the
+    // chunk window just to discard the visible list.
+    let visible = if inputs.mode == FrameMode::MapScreen {
+        Vec::new()
+    } else {
+        collect_visible_chunks(inputs, &inputs.previous_frustum)
+    };
 
     // 0x004ad684..0x004adb04: constants. Material, white 0, alpha 1, CULLMODE=NONE.
     let material = world_material(d, underwater);
