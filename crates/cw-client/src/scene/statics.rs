@@ -148,7 +148,7 @@ pub fn zone_objects(
                 // size 0.2, 20 cubes.
                 if s.kind == 0x41 {
                     let centre = add3(pos, fixed_from_float([0.0, 0.0, sz * 0.5]));
-                    objects.extend(fire(
+                    fire_into(
                         ctx,
                         centre,
                         [1.0, 0.0, 0.0, 1.0],
@@ -158,7 +158,8 @@ pub fn zone_objects(
                         0.2,
                         0x14,
                         alpha,
-                    ));
+                        objects,
+                    );
                 }
             }
         }
@@ -378,8 +379,25 @@ pub(crate) fn fire(
     alpha: f32,
 ) -> Vec<ModelDraw> {
     let mut out = Vec::new();
+    fire_into(ctx, centre, color_a, color_b, time, radius, size, count, alpha, &mut out);
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fire_into(
+    ctx: &SceneCtx,
+    centre: [i64; 3],
+    color_a: [f32; 4],
+    color_b: [f32; 4],
+    time: i32,
+    radius: f32,
+    size: f32,
+    count: i32,
+    alpha: f32,
+    out: &mut Vec<ModelDraw>,
+) {
     if count <= 0 {
-        return out;
+        return;
     }
     const PI: f64 = std::f64::consts::PI;
     // 0x004bbdb8: from the time at the call.
@@ -427,7 +445,6 @@ pub(crate) fn fire(
         t = t.wrapping_add(0x1bb);
         n13 = n13.wrapping_add(0xd);
     }
-    out
 }
 
 #[cfg(test)]
