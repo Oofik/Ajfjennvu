@@ -35,10 +35,10 @@ pub const ROWS: [(&str, Option<OptionKey>); 11] = [
     ("Language", Some(OptionKey::Language)),
 ];
 
-/// Mobile devices are always fullscreen; row 0 is repurposed as the quality selector.
+/// Android has no desktop display-mode toggle. Keep the native-resolution row and
+/// expose the remaining ten settings; there is no mobile quality selector.
 #[cfg(target_os = "android")]
-pub const ROWS: [(&str, Option<OptionKey>); 11] = [
-    ("Quality", Some(OptionKey::Fullscreen)),
+pub const ROWS: [(&str, Option<OptionKey>); 10] = [
     ("Resolution", None),
     ("Anti-aliasing", Some(OptionKey::AntiAliasing)),
     ("Render Distance", Some(OptionKey::RenderDistance)),
@@ -130,21 +130,9 @@ impl OptionsMenu {
     }
 
     /// The value texts of `OptionsWidget::update` 0x004d0230, row by row.
-    pub fn values(&self) -> [String; 11] {
+    pub fn values(&self) -> Vec<String> {
         let o = &self.edited;
         let pct = |v: i32| format!("{v}%");
-        let primary = if cfg!(target_os = "android") {
-            match o.fullscreen {
-                2 => "Medium",
-                3 => "Low",
-                4 => "Very Low",
-                _ => "High",
-            }.to_string()
-        } else if o.fullscreen == 0 {
-            "Windowed".to_string()
-        } else {
-            "Fullscreen".to_string()
-        };
         let resolution = if cfg!(target_os = "android") {
             "Native".to_string()
         } else if self.modes.is_empty() {
@@ -153,21 +141,39 @@ impl OptionsMenu {
             let (w, h) = self.modes[self.mode_index as usize % self.modes.len()];
             format!("{w} x {h}")
         };
-        [
-            primary,
-            resolution,
-            // `< 1` → "Disabled", else `2n << L"x"`.
-            if o.anti_aliasing < 1 { "Disabled".to_string() } else { format!("{}x", o.anti_aliasing * 2) },
-            pct(o.render_distance),
-            pct(o.sound_volume),
-            pct(o.music_volume),
-            pct(o.camera_speed),
-            pct(o.camera_smoothness),
-            // Narrow "No" / "Yes".
-            if o.invert_y == 0 { "No" } else { "Yes" }.to_string(),
-            o.fps_limit_label(),
-            o.language.to_string(),
-        ]
+        #[cfg(not(target_os = "android"))]
+        let primary = if o.fullscreen == 0 { "Windowed".to_string() } else { "Fullscreen".to_string() };
+        #[cfg(not(target_os = "android"))]
+        {
+            vec![
+                primary,
+                resolution,
+                if o.anti_aliasing < 1 { "Disabled".to_string() } else { format!("{}x", o.anti_aliasing * 2) },
+                pct(o.render_distance),
+                pct(o.sound_volume),
+                pct(o.music_volume),
+                pct(o.camera_speed),
+                pct(o.camera_smoothness),
+                if o.invert_y == 0 { "No" } else { "Yes" }.to_string(),
+                o.fps_limit_label(),
+                o.language.to_string(),
+            ]
+        }
+        #[cfg(target_os = "android")]
+        {
+            vec![
+                resolution,
+                if o.anti_aliasing < 1 { "Disabled".to_string() } else { format!("{}x", o.anti_aliasing * 2) },
+                pct(o.render_distance),
+                pct(o.sound_volume),
+                pct(o.music_volume),
+                pct(o.camera_speed),
+                pct(o.camera_smoothness),
+                if o.invert_y == 0 { "No" } else { "Yes" }.to_string(),
+                o.fps_limit_label(),
+                o.language.to_string(),
+            ]
+        }
     }
 }
 
