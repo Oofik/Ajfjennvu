@@ -410,7 +410,7 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
             continue;
         }
         if update_creature_with_scratch(world, entities, states, ctx.projectiles, &mut dirty, id, dt, out, ctx.live_buffs) {
-            move_creature(world, entities, states, id, dt, out);
+            move_creature(world, entities, states, ctx.active_zones, id, dt, out);
         }
         hook(world, entities, states, id);
         // Pets the mode machine summoned (0x0053b568) join the world's creature set.
