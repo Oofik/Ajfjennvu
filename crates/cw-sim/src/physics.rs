@@ -120,14 +120,12 @@ fn unstick(world: &World, e: &mut EntityData, st: &mut CreatureState) {
 pub fn move_creature(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, id: i64, dt: i32, out: &mut ServerUpdate) {
     let dt_f = dt as f32;
     let dt_s = dt_f * 0.001f32;
-    // Performance note for a future optimizer: the original reads the other creatures in
-    // place; this copy of every other entity block per creature keeps the borrow simple and
-    // costs O(n²) copies per tick, which is fine for tens of creatures.
-    let others: Vec<(i64, EntityData)> = entities.iter().filter(|(k, _)| **k != id).map(|(k, v)| (*k, v.clone())).collect();
-    // The mount (`creature+0x11c0`) and the owner (`entity+0x188`) read at 0x00544775 and
-    // 0x00545728 (riding.rs), looked up before this creature's borrow.
+    // The mount (`creature+0x11c0`) and the owner (`entity+0x188`) are looked up while
+    // the creature is still in the map. Then temporarily move its byte block out: every
+    // collision/overlap pass can read all other entities by reference, with no O(n²) copies.
     let (mount, owner) = crate::riding::gather(entities, states, id);
-    let e = entities.get_mut(&id).expect("creature");
+    let mut entity = entities.remove(&id).expect("creature");
+    let e = &mut entity;
     let st = states.entry(id).or_default();
     let hostile = e.0[0x50];
     let stun = i32_at(&e.0, 0x11c);
@@ -202,7 +200,11 @@ pub fn move_creature(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
     // (`creature+0x11c8`) is looked up by `World::findEntity` 0x00405420.
     {
         let pet_id = st.pet;
-        let pet = if pet_id == id { Some((f32_at(&e.0, 0x15c), i32_at(&e.0, 0x54))) } else { others.iter().find(|(k, _)| *k == pet_id).map(|(_, o)| (f32_at(&o.0, 0x15c), i32_at(&o.0, 0x54))) };
+        let pet = if pet_id == id {
+            Some((f32_at(&e.0, 0x15c), i32_at(&e.0, 0x54)))
+        } else {
+            entities.get(&pet_id).map(|o| (f32_at(&o.0, 0x15c), i32_at(&o.0, 0x54)))
+        };
         crate::client::local_speed(world, e, st, id, pet, phys, flags, dt_s, &mut max_speed);
     }
     // 0x0053f230: gliding.
@@ -239,7 +241,7 @@ pub fn move_creature(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
     if e.0[0x58] == 0x4f {
         max_speed = (skill_level_factor(e, 0x4f, -1) * 0.4f32 + 0.5f32) * max_speed;
         // 0x0053f3d1..0x0053fa2a
-        crate::consumables::sneak_guard(world, &others, id, flags, e, st, dt_f);
+        crate::consumables::sneak_guard(world, entities, id, flags, e, st, dt_f);
     } else if flags & 0x400 != 0 {
         let s = skill_level_factor(e, 0x63, -1);
         let g = (s * 5e-4f32 + 1e-5f32) * dt_f + st.block;
@@ -302,7 +304,7 @@ pub fn move_creature(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
     if (world.local_player == Some(id) || !world.is_client) && lunge {
         let me = e.clone();
         let mypos = pos_at(&me.0);
-        for (_, o) in &others {
+        for o in entities.values() {
             if !(f32_at(&o.0, 0x15c) > 0.0) || !is_enemy(&me, o) {
                 continue;
             }
@@ -516,7 +518,7 @@ pub fn move_creature(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
     // 0x00540ca0: creatures push each other apart.
     if hostile != 6 && !matches!(e.0[0x58], 0x53 | 0x54) {
         let pos = pos_at(&e.0);
-        for (_, o) in &others {
+        for o in entities.values() {
             if hostile == 0 && o.0[0x50] != 1 && o.0[0x50] != 6 {
                 continue;
             }
@@ -1072,6 +1074,8 @@ pub fn move_creature(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
     }
     set_vec3f(&mut e.0, 0x24, vel);
     w32(&mut e.0, 0x4c, phys);
+    // Restore the entity before the helper that updates the owner's stamina reads it.
+    entities.insert(id, entity);
     if refill_owner {
         crate::riding::refill_owner_stamina(entities, states, id, dt_s);
     }
