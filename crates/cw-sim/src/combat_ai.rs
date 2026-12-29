@@ -686,8 +686,9 @@ pub fn combat_update(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
     }
     // 0x00403062: the target with the most threat.
     let top = max_threat(states.entry(id).or_default());
-    let mut target: Option<i64> = entities.contains_key(&top).then_some(top);
-    if hostile == 5 && let Some(owner) = entities.get(&parent) {
+    // ID 0 is the null/sentinel value (max_threat skips it), never a combat target.
+    let mut target: Option<i64> = (top != 0 && entities.contains_key(&top)).then_some(top);
+    if hostile == 5 && parent != 0 && let Some(owner) = entities.get(&parent) {
         // 0x00403156: a pet fights what its owner hits most.
         if owner.0[0x58] == 0x6a {
             return false;
