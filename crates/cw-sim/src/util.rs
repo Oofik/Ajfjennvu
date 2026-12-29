@@ -365,45 +365,61 @@ pub(crate) fn chance_roll(world: &mut World, e: &EntityData, chance: f32) -> boo
 /// (2, 4, 7, 8, 10, 0x12, 0x27, 0x29), both hands (0xb, 0xc, 0x10, 0x11, 0x14, 0x36, 0x56,
 /// 0x5b, 0x60), the right hand (0x28, 0x2a) or by default the right hand plus an off-hand sub
 /// type 0xc.
-pub(crate) fn strike_items(e: &EntityData) -> Vec<usize> {
+pub(crate) fn strike_items_into(e: &EntityData, out: &mut [usize; 2]) -> usize {
     let wt = e.0[WEAPON];
     let st = e.0[OFFHAND];
     if wt == 3 && matches!(e.0[WEAPON + 1], 6 | 7) {
-        return vec![WEAPON];
+        out[0] = WEAPON;
+        return 1;
     }
     if st == 3 && matches!(e.0[OFFHAND + 1], 6 | 7) {
-        return vec![OFFHAND];
+        out[0] = OFFHAND;
+        return 1;
     }
-    let mut v = Vec::new();
+    let mut len = 0usize;
     match e.0[0x58] {
         2 | 4 | 7 | 8 | 10 | 0x12 | 0x27 | 0x29 => {
             if st == 3 {
-                v.push(OFFHAND);
+                out[len] = OFFHAND;
+                len += 1;
             }
         }
         0xb | 0xc | 0x10 | 0x11 | 0x14 | 0x36 | 0x56 | 0x5b | 0x60 => {
             if st == 3 {
-                v.push(OFFHAND);
+                out[len] = OFFHAND;
+                len += 1;
             }
             if wt == 3 {
-                v.push(WEAPON);
+                out[len] = WEAPON;
+                len += 1;
             }
         }
         0x28 | 0x2a => {
             if wt == 3 {
-                v.push(WEAPON);
+                out[len] = WEAPON;
+                len += 1;
             }
         }
         _ => {
             if wt == 3 {
-                v.push(WEAPON);
+                out[len] = WEAPON;
+                len += 1;
             }
             if st == 3 && e.0[OFFHAND + 1] == 0xc {
-                v.push(OFFHAND);
+                out[len] = OFFHAND;
+                len += 1;
             }
         }
     }
-    v
+    len
+}
+
+/// Allocating compatibility wrapper. Hot combat code uses `strike_items_into` with a
+/// two-element stack buffer instead.
+pub(crate) fn strike_items(e: &EntityData) -> Vec<usize> {
+    let mut items = [0usize; 2];
+    let len = strike_items_into(e, &mut items);
+    items[..len].to_vec()
 }
 
 // ---------------------------------------------------------------------------------------------
