@@ -379,6 +379,8 @@ pub fn despawn_with_scratch(world: &mut World, entities: &mut BTreeMap<i64, Enti
 pub fn despawn_with_players_and_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, players: &[[i64; 3]], ids: &mut Vec<i64>, gone: &mut Vec<i64>) {
     ids.clear();
     ids.extend(entities.keys().copied());
+    target_ids.clear();
+    target_ids.extend(ids.iter().copied());
     gone.clear();
     for id in ids.iter().copied() {
         let o = &entities[&id];
@@ -671,8 +673,7 @@ fn explode(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: 
     }
     // 0x00534ed5: the creatures around.
     let mount = states.get(&id).map_or(0, |s| s.modes.mount);
-    ids.clear();
-    ids.extend(entities.keys().copied());
+    // The dead-creature pass supplies one stable sorted target snapshot shared by all bombs.
     for oid in ids.iter().copied() {
         if oid == id {
             continue;
