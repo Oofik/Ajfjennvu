@@ -436,8 +436,10 @@ enum TouchRole {
     Look,
     /// Main combat button: short tap is M1, sustained press is M2.
     Attack,
-    /// A DirectInput key held by one of the four mobile action buttons.
+    /// A DirectInput key held by one of the mobile skill/potion buttons.
     ActionKey(u8),
+    /// A mouse action button such as the game's middle-mouse dodge.
+    ActionMouse(MouseButton),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -833,8 +835,11 @@ impl App {
         {
             for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
                 if std::mem::replace(&mut self.pending_mobile_mouse_release[button as usize], false) {
-                    let still_held = button == MouseButton::Right
-                        && self.touches.values().any(|t| t.role == TouchRole::Attack && t.attack_as_right);
+                    let still_held = self.touches.values().any(|touch| match (button, touch.role) {
+                        (MouseButton::Right, TouchRole::Attack) => touch.attack_as_right,
+                        (held, TouchRole::ActionMouse(action)) => held == action,
+                        _ => false,
+                    });
                     if !still_held {
                         c.input.buttons[button as usize] = false;
                         c.on_mouse_up(button);
@@ -1152,10 +1157,11 @@ impl ApplicationHandler for App {
                                     f64::from(physical.1),
                                 ) {
                                     Some(crate::mobile_hud::TouchButton::Attack) => TouchRole::Attack,
+                                    Some(crate::mobile_hud::TouchButton::Dodge) => TouchRole::ActionMouse(MouseButton::Middle),
+                                    Some(crate::mobile_hud::TouchButton::Potion) => TouchRole::ActionKey(dik::Q),
                                     Some(crate::mobile_hud::TouchButton::Skill1) => TouchRole::ActionKey(dik::KEY_1),
                                     Some(crate::mobile_hud::TouchButton::Skill2) => TouchRole::ActionKey(dik::KEY_2),
                                     Some(crate::mobile_hud::TouchButton::Skill3) => TouchRole::ActionKey(dik::KEY_3),
-                                    Some(crate::mobile_hud::TouchButton::Potion) => TouchRole::ActionKey(dik::Q),
                                     None if p[0] < logical_width * 0.44 => TouchRole::MoveStick,
                                     None => TouchRole::Look,
                                 }
@@ -1187,6 +1193,14 @@ impl ApplicationHandler for App {
                                     self.pending_mobile_key_release[key as usize] = false;
                                 }
                                 c.input.press(key);
+                            },
+                            TouchRole::ActionMouse(button) => {
+                                #[cfg(target_os = "android")]
+                                {
+                                    self.pending_mobile_mouse_release[button as usize] = false;
+                                }
+                                c.input.buttons[button as usize] = true;
+                                c.on_mouse_down(button);
                             },
                             TouchRole::Look | TouchRole::Attack => {}
                         }
@@ -1243,6 +1257,25 @@ impl ApplicationHandler for App {
                                     }
                                     #[cfg(not(target_os = "android"))]
                                     c.input.release(key);
+                                },
+                                TouchRole::ActionMouse(button) => {
+                                    #[cfg(target_os = "android")]
+                                    {
+                                        if !self.touches.values().any(|t| t.role == TouchRole::ActionMouse(button)) {
+                                            if touch.phase == winit::event::TouchPhase::Cancelled {
+                                                self.pending_mobile_mouse_release[button as usize] = false;
+                                                c.input.buttons[button as usize] = false;
+                                                c.on_mouse_up(button);
+                                            } else {
+                                                self.pending_mobile_mouse_release[button as usize] = true;
+                                            }
+                                        }
+                                    }
+                                    #[cfg(not(target_os = "android"))]
+                                    {
+                                        c.input.buttons[button as usize] = false;
+                                        c.on_mouse_up(button);
+                                    }
                                 },
                                 TouchRole::Attack => {
                                     if touch.phase == winit::event::TouchPhase::Cancelled {
