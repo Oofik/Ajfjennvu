@@ -1265,7 +1265,7 @@ pub fn gather_scene(
     out.dynamic_lights = dynamic;
     // 0x004b1a6b..0x004b21ac.
     let mut far = Vec::new();
-    out.chunk_props = terrain_props(&ctx, &visible, particles, rng, &mut far);
+    terrain_props_into(&ctx, &visible, particles, rng, &mut far, &mut out.chunk_props);
     // 0x004b21ac..0x004b32ed: ground items and statics (skipped when white-cleared).
     if !gc.white_clear {
         statics::zone_objects(&ctx, particles, rng, &mut far, &mut out.objects);
@@ -1299,16 +1299,16 @@ pub fn gather_scene(
     // 0x004b8138..0x004b8bb9: projectiles, after the particles.
     creatures::projectile_pass(&ctx, particles, rng, &mut out);
     // 0x004b8bc7..0x004ba13e.
-    out.shadows = fx::shadows(&ctx);
-    out.ribbons = fx::ribbons(&ctx);
+    fx::shadows_into(&ctx, &mut out.shadows);
+    fx::ribbons_into(&ctx, &mut out.ribbons);
     // 0x004ba462..0x004ba5d0.
-    out.far_objects = far_draws(&ctx, &mut far);
+    far_draws_into(&ctx, &mut far, &mut out.far_objects);
     // 0x004baa67.
     out.clear_overlay_nodes = true;
     // 0x004bb080..0x004bbb1a.
     let hud_visible = out.hud_visible;
     if hud_visible {
-        out.hud_models = hud::hud_models(&ctx);
+        hud::hud_models_into(&ctx, &mut out.hud_models);
     }
     gc.timer_76b17c = timer;
     // The creature pass's writes: flash lights pushed to `GC+0x800748` (0x004b4118) and the
