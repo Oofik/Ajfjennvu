@@ -1157,7 +1157,7 @@ pub struct FrameOutput {
     /// The character style rows (in the creation screen).
     pub style_rows: Vec<character_style::StyleRow>,
     /// The options values (when the panel is visible).
-    pub option_values: Option<[String; 11]>,
+    pub option_values: Option<Vec<String>>,
     /// `smallquesttag` / `questbar` (with quest inputs).
     pub quest_tag: Option<target::QuestTagFrame>,
     /// The craft bar's `bar` x scale.
