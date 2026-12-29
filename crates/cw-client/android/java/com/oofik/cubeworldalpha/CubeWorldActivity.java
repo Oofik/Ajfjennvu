@@ -27,6 +27,7 @@ public final class CubeWorldActivity extends NativeActivity {
     };
 
     private String importBasePath;
+    private boolean pickerLaunchRequested;
 
     // Start the first-run import from the Activity lifecycle itself. NativeActivity is created
     // on Android's main thread, so this avoids depending on a JNI task being dispatched while
@@ -43,16 +44,34 @@ public final class CubeWorldActivity extends NativeActivity {
 
         File gameDir = new File(appDataDir, "game");
         if (findGameRoot(gameDir, 0) == null) {
-            android.util.Log.i("CubeWorldAlpha", "First launch: scheduling system ZIP picker from onCreate");
-            final String basePath = importBasePath;
-            getWindow().getDecorView().post(() -> {
-                if (!isFinishing()) {
-                    launchGameZipPicker(basePath);
-                }
-            });
+            android.util.Log.i("CubeWorldAlpha", "Game files missing at " + gameDir
+                + "; picker will launch after NativeActivity resumes");
         } else {
-            android.util.Log.i("CubeWorldAlpha", "Existing game files found; skipping ZIP picker");
+            android.util.Log.i("CubeWorldAlpha", "Existing game files found at " + gameDir);
         }
+    }
+
+    // NativeActivity can create its decor view before it is attached. Starting an external
+    // Activity from an early decorView.post() is not reliable on all Android 16 launch paths.
+    // onPostResume is the first stable point where ACTION_GET_CONTENT can be launched.
+    @Override
+    protected void onPostResume() {
+        super.onPostResume();
+        maybeLaunchGameZipPicker();
+    }
+
+    private void maybeLaunchGameZipPicker() {
+        if (pickerLaunchRequested || isFinishing() || importBasePath == null) {
+            return;
+        }
+        File gameDir = new File(importBasePath, "game");
+        if (findGameRoot(gameDir, 0) != null) {
+            android.util.Log.i("CubeWorldAlpha", "Game data already present; no import picker needed");
+            return;
+        }
+        pickerLaunchRequested = true;
+        android.util.Log.i("CubeWorldAlpha", "Launching first-run picker after resume; gameDir=" + gameDir);
+        launchGameZipPicker(importBasePath);
     }
 
     // Open Android's system file picker without a MIME filter because some providers
@@ -60,6 +79,10 @@ public final class CubeWorldActivity extends NativeActivity {
     public void openGameZipPicker(String basePath) {
         android.util.Log.i("CubeWorldAlpha", "openGameZipPicker entered; basePath present=" + (basePath != null));
         importBasePath = basePath;
+        if (pickerLaunchRequested) {
+            android.util.Log.i("CubeWorldAlpha", "Ignoring duplicate picker request");
+            return;
+        }
         if (basePath == null || basePath.isEmpty()) {
             writeStatus(basePath, "ERROR:Android did not provide the app storage directory.");
             return;
@@ -69,6 +92,7 @@ public final class CubeWorldActivity extends NativeActivity {
     }
 
     private void launchGameZipPicker(String basePath) {
+        pickerLaunchRequested = true;
         android.util.Log.i("CubeWorldAlpha", "Launching ACTION_GET_CONTENT picker");
         Intent getContent = new Intent(Intent.ACTION_GET_CONTENT);
         getContent.addCategory(Intent.CATEGORY_OPENABLE);
