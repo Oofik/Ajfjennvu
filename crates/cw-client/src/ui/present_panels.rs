@@ -346,9 +346,9 @@ mod tests {
         let mut t = BTreeMap::new();
         widget_texts(&ui, &game, &out, &mut t);
         let o = &t[&ui.m.options.unwrap()];
-        // 11 rows, label and value, two passes each.
-        assert_eq!(o.len(), 44);
-        assert_eq!(String::from_utf16_lossy(&o[0].text), "Mode");
+        // Each configured row emits a label and value, with fill and stroke passes.
+        assert_eq!(o.len(), super::options_menu::ROWS.len() * 4);
+        assert_eq!(String::from_utf16_lossy(&o[0].text), super::options_menu::ROWS[0].0);
         assert_eq!(o[0].origin, Vec2::new(15.0, 27.0));
         assert_eq!(o[0].style.stroke_radius, 3.0);
         assert_eq!(o[1].style.stroke_radius, 0.0);
