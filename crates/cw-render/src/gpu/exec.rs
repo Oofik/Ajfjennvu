@@ -572,9 +572,28 @@ fn is_mobile_world_pass(kind: PassKind) -> bool {
 /// The full-screen map is a native-resolution UI mode, not the in-world 3D scene.
 /// Its compass, labels and map detail must stay crisp at every mobile quality setting.
 fn uses_mobile_world_target(render_scale: f32, frame: &FrameCommands) -> bool {
+    // A clear-only + GUI frame (the start/loading screen) has no 3D scene to downscale.
+    // The full-screen map is a native-resolution UI mode; it is deliberately excluded too.
+    let has_world_content = frame.passes.iter().any(|pass| {
+        matches!(
+            pass.kind,
+            PassKind::Sky
+                | PassKind::Stars
+                | PassKind::Sun
+                | PassKind::Clouds
+                | PassKind::Terrain
+                | PassKind::Objects
+                | PassKind::Creatures
+                | PassKind::Shadows
+                | PassKind::Ribbons
+                | PassKind::Water
+                | PassKind::FarObjects
+                | PassKind::Ghosts
+        )
+    });
     render_scale < 0.999
+        && has_world_content
         && !frame.passes.iter().any(|pass| pass.kind == PassKind::MapScreen)
-        && frame.passes.iter().any(|pass| is_mobile_world_pass(pass.kind))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1594,19 +1613,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn map_screen_stays_at_native_resolution_on_mobile() {
+    fn mobile_world_target_is_only_used_for_3d_world_frames() {
         let mut frame = FrameCommands::default();
-        frame.passes.push(Pass {
-            kind: PassKind::MapScreen,
+        let pass = |kind| Pass {
+            kind,
             range: (0, 0),
             target: RenderTarget::Backbuffer,
             clear: None,
             state: PipelineState::default(),
             draws: Vec::new(),
-        });
+        };
+
+        // GUI-only start/loading screen: clear + GUI, no 3D work to scale.
+        frame.passes = vec![pass(PassKind::ClearFrame), pass(PassKind::Gui)];
         assert!(!uses_mobile_world_target(0.5, &frame));
-        // Normal in-world passes still use the scaled target.
-        frame.passes[0].kind = PassKind::Terrain;
+
+        // Full-screen map uses native resolution for map detail and compass.
+        frame.passes = vec![pass(PassKind::ClearFrame), pass(PassKind::Sky), pass(PassKind::MapScreen)];
+        assert!(!uses_mobile_world_target(0.5, &frame));
+
+        // Actual gameplay world still uses the scaled target at reduced quality.
+        frame.passes = vec![pass(PassKind::ClearFrame), pass(PassKind::Sky), pass(PassKind::Terrain)];
         assert!(uses_mobile_world_target(0.5, &frame));
         assert!(!uses_mobile_world_target(1.0, &frame));
     }
