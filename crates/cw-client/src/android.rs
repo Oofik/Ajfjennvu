@@ -26,21 +26,27 @@ fn has_game_data(dir: &Path) -> bool {
     REQUIRED_GAME_FILES.iter().all(|name| dir.join(name).is_file())
 }
 
-fn has_game_data_at_or_one_level_below(dir: &Path) -> bool {
+fn has_game_data_within_depth(dir: &Path, depth: u8) -> bool {
     if has_game_data(dir) {
         return true;
+    }
+    // Keep this in sync with CubeWorldActivity.findGameRoot(): it searches the selected
+    // folder and up to five nested directories. A deeper Rust limit made Java skip the
+    // picker while native startup waited forever for an import marker.
+    if depth >= 5 {
+        return false;
     }
     std::fs::read_dir(dir).ok().is_some_and(|entries| {
         entries.filter_map(Result::ok).any(|entry| {
             entry.file_type().ok().is_some_and(|kind| kind.is_dir())
-                && has_game_data(&entry.path())
+                && has_game_data_within_depth(&entry.path(), depth + 1)
         })
     })
 }
 
-/// Whether the game files are present directly in the target directory or one folder below.
+/// Whether the game files are present in the target directory or within five nested folders.
 pub(crate) fn game_data_installed(dir: &Path) -> bool {
-    has_game_data_at_or_one_level_below(dir)
+    has_game_data_within_depth(dir, 0)
 }
 
 /// Poll the result marker from the Java import worker without blocking the Android event loop.
