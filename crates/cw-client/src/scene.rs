@@ -436,6 +436,10 @@ pub struct ScenePieces {
     pub far_objects: Vec<ModelDraw>,
     /// Intermediate prop/static candidates reused by the far-object pass.
     pub far_entries: Vec<FarEntry>,
+    /// Visible chunk indices retained for the terrain-prop gather.
+    pub visible_chunks: Vec<usize>,
+    /// Ambient sound cues retained until the controller plays them.
+    pub sound_cues: Vec<SoundCue>,
     /// `GC+0x800884` visible after [`GuiVisibility::apply`] (`RenderInputs::hud_visible`).
     pub hud_visible: bool,
     /// HUD models (`RenderInputs::hud_models`), drawn with the HUD light
@@ -465,6 +469,8 @@ impl ScenePieces {
         for ribbon in &mut self.ribbons { ribbon.clear(); }
         self.far_objects.clear();
         self.far_entries.clear();
+        self.visible_chunks.clear();
+        self.sound_cues.clear();
         self.hud_visible = false;
         self.hud_models.clear();
         self.map_compass = None;
@@ -1199,10 +1205,17 @@ pub fn far_draws_into(ctx: &SceneCtx, far: &mut [FarEntry], out: &mut Vec<ModelD
 /// The visible chunks of this frame near → far (`0x004ac665..0x004ac73c` with the previous
 /// frame's planes, sorted by `0x004aba70`): ring indices.
 pub fn visible_chunks(gc: &SceneState) -> Vec<usize> {
+    let mut out = Vec::new();
+    visible_chunks_into(gc, &mut out);
+    out
+}
+
+/// Fill and sort visible ring indices in a reusable output vector.
+pub fn visible_chunks_into(gc: &SceneState, out: &mut Vec<usize>) {
+    out.clear();
     let w = gc.window;
-    let mut out: Vec<usize> = Vec::new();
     if w.size <= 0 {
-        return out;
+        return;
     }
     let dist = draw_distance(&gc.camera) + 32.0;
     for x in w.origin[0]..w.origin[0] + w.size {
@@ -1224,7 +1237,6 @@ pub fn visible_chunks(gc: &SceneState) -> Vec<usize> {
     cw_math::sort::msvc_sort(&mut out, |a, b| {
         gc.chunks[*a].distance_key < gc.chunks[*b].distance_key
     });
-    out
 }
 
 /// Gather one world frame (`GameController::render` minus the device work), in the
@@ -1247,7 +1259,8 @@ pub fn gather_scene(
     rng: &mut MsvcRand,
 ) -> (ScenePieces, Vec<SoundCue>) {
     let mut out = ScenePieces::default();
-    let sounds = gather_scene_into(world, entities, states, projectiles, gc, particles, models, dt_ms, rng, &mut out);
+    gather_scene_into(world, entities, states, projectiles, gc, particles, models, dt_ms, rng, &mut out);
+    let sounds = std::mem::take(&mut out.sound_cues);
     (out, sounds)
 }
 
@@ -1265,24 +1278,23 @@ pub fn gather_scene_into(
     dt_ms: i32,
     rng: &mut MsvcRand,
     out: &mut ScenePieces,
-) -> Vec<SoundCue> {
+) {
     out.clear();
-    let mut sounds = Vec::new();
     let d = daylight(gc.time_of_day_ms);
     // 0x004ac4c7..0x004ad434.
-    chunk_walk_into(gc, d, dt_ms, rng, &mut sounds, &mut out.lights);
+    chunk_walk_into(gc, d, dt_ms, rng, &mut out.sound_cues, &mut out.lights);
     match gc.mode {
         // 0x004ad43a..0x004ad67f: the loading screen draws the GUI only.
         cw_render::passes::FrameMode::GuiOnly => {
             out.gui = gc.gui;
-            return sounds;
+            return;
         }
         // 0x004adede..0x004ae279: the map screen: the map, then its compass (0x004ae21b).
         cw_render::passes::FrameMode::MapScreen => {
             out.gui = gc.gui;
             let ctx = minimal_ctx(world, entities, states, projectiles, gc, models, d, dt_ms);
             out.map_compass = hud::map_compass(&ctx);
-            return sounds;
+            return;
         }
         cw_render::passes::FrameMode::World => {}
     }
@@ -1305,7 +1317,8 @@ pub fn gather_scene_into(
     let dd = draw_distance(&gc.camera);
     let prop_far = gc.view_distance * 0.2;
     let mut timer = gc.timer_76b17c;
-    let visible = if gc.white_clear { Vec::new() } else { visible_chunks(gc) };
+    if !gc.white_clear { visible_chunks_into(gc, &mut out.visible_chunks); }
+    let visible = &out.visible_chunks;
     let ctx = SceneCtx {
         world,
         entities,
@@ -1386,7 +1399,6 @@ pub fn gather_scene_into(
     if hud_visible {
         gc.item_preview_rotation = hud::item_preview_spin(gc.item_preview_rotation, dt_ms);
     }
-    sounds
 }
 
 /// A [`SceneCtx`] for the frame shapes that stop early (the map screen's compass).
