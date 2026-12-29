@@ -181,7 +181,7 @@ fn dist_sq(a: [i64; 3], b: [i64; 3]) -> f32 {
 /// `((1 - (0.9 - s * 0.5) * exposure) - (0.5 - s * 0.5) * |vel|) * dt * 5e-4` (`s` the 0x4f
 /// skill factor) and is clamped to 0..1. `others` are the other creatures (id order), `flags`
 /// the creature's own `entity+0x114` as the movement holds it.
-pub fn sneak_guard(world: &World, others: &[(i64, EntityData)], id: i64, flags: u16, e: &EntityData, st: &mut CreatureState, dt_f: f32) {
+pub fn sneak_guard(world: &World, others: &BTreeMap<i64, EntityData>, id: i64, flags: u16, e: &EntityData, st: &mut CreatureState, dt_f: f32) {
     let pos = pos_at(&e.0);
     // 0x0053f3d1: `sub_41cae0` is the time of day (`world+0x80015c`).
     let tod = world.time_of_day as f32 * 2.0f32 / 86_400_000.0f32 - 1.0f32;
@@ -190,7 +190,7 @@ pub fn sneak_guard(world: &World, others: &[(i64, EntityData)], id: i64, flags: 
     let mut exposure = light_at(world, pos) * dark;
     // Performance note for a future optimiser: the zone set is rebuilt per sneaking creature;
     // the original builds it once at the start of the tick.
-    let players = others.iter().map(|(_, o)| o).chain(std::iter::once(e)).filter(|o| o.0[0x50] == 0);
+    let players = others.values().chain(std::iter::once(e)).filter(|o| o.0[0x50] == 0);
     let zones = player_zones(world, players);
     for (zx, zy) in zones {
         let Some(z) = world.zone(zx, zy) else { continue };
@@ -230,10 +230,10 @@ pub fn sneak_guard(world: &World, others: &[(i64, EntityData)], id: i64, flags: 
         exposure = 1.0;
     }
     // 0x0053f7ea: every creature of the map (this one included) with flag 0x200.
-    let mut list: Vec<(i64, u16, [i64; 3])> = others.iter().map(|(k, o)| (*k, u16_at(&o.0, 0x114), pos_at(&o.0))).collect();
-    let at = list.partition_point(|(k, _, _)| *k < id);
-    list.insert(at, (id, flags, pos));
-    for (_, f, opos) in list {
+    // The entity map is already sorted by ID. Insert this creature at the same position as
+    // the old partition_point/insert path, but stream the records without a temporary Vec.
+    let mut self_inserted = false;
+    let mut add_flagged = |f: u16, opos: [i64; 3]| {
         if f & 0x200 != 0 {
             let d = dist_sq(opos, pos);
             if 100.0f32 > d {
@@ -241,6 +241,16 @@ pub fn sneak_guard(world: &World, others: &[(i64, EntityData)], id: i64, flags: 
                 exposure = k * k + exposure;
             }
         }
+    };
+    for (&other_id, other) in others {
+        if !self_inserted && other_id > id {
+            add_flagged(flags, pos);
+            self_inserted = true;
+        }
+        add_flagged(u16_at(&other.0, 0x114), pos_at(&other.0));
+    }
+    if !self_inserted {
+        add_flagged(flags, pos);
     }
     // 0x0053f8e8
     let s1 = skill_level_factor(e, 0x4f, -1);
