@@ -265,6 +265,12 @@ pub fn snap_wall_item(world: &World, it: &mut GroundItem) {
 /// 0.25) * 10` (× 5 for kind 8; `spawnLevel` 0x004d2340 at the static), magic for kind 6
 /// (`creatureAttack` 0x004cfd50 with stun factor 0 and `show`).
 pub fn static_effect(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, s: &Static, play_ms: i32, dt: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool) {
+    let mut ids = Vec::new();
+    static_effect_with_scratch(world, entities, states, s, play_ms, dt, out, dirty, verbose, &mut ids);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn static_effect_with_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, s: &Static, play_ms: i32, dt: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool, ids: &mut Vec<i64>) {
     if s.b30 == 0 {
         return;
     }
@@ -278,8 +284,9 @@ pub fn static_effect(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
         return;
     }
     let spos = [s.x, s.y, s.z];
-    let ids: Vec<i64> = entities.keys().copied().collect();
-    for oid in ids {
+    ids.clear();
+    ids.extend(entities.keys().copied());
+    for oid in ids.iter().copied() {
         let Some(o) = entities.get(&oid) else { continue };
         let opos = pos_at(&o.0);
         // 0x0053393e: 0x00402c50 (s - o), 0x00406260, 0x00402d10.
