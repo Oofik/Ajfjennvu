@@ -84,6 +84,9 @@ pub struct ExecSink {
     /// Wolf-style circular touch controls, overlaid only during Android gameplay.
     #[cfg(target_os = "android")]
     pub mobile_hud: MobileHudOverlay,
+    /// Frames between low-frequency diagnostics, to inspect blank-world reports in logcat.
+    #[cfg(target_os = "android")]
+    diagnostic_frames: u32,
 }
 
 impl ExecSink {
@@ -108,6 +111,8 @@ impl ExecSink {
             overlay: Default::default(),
             #[cfg(target_os = "android")]
             mobile_hud: Default::default(),
+            #[cfg(target_os = "android")]
+            diagnostic_frames: 0,
         })
     }
 
@@ -179,7 +184,29 @@ impl FrameSink for ExecSink {
         drop(uploads);
         // Port-only debug overlay: drawn last when it has a paint (`debug_overlay.rs`).
         #[cfg(target_os = "android")]
-        self.exec.render_with_overlay(&mut self.ctx, frame, &mut self.res, Some(&mut self.mobile_hud));
+        {
+            let stats = self.exec.render_with_overlay(&mut self.ctx, frame, &mut self.res, Some(&mut self.mobile_hud));
+            self.diagnostic_frames = self.diagnostic_frames.wrapping_add(1);
+            if self.diagnostic_frames == 1 || self.diagnostic_frames % 120 == 0 {
+                let mode = if frame.pass(cw_render::frame::PassKind::MapScreen).is_some() {
+                    "map"
+                } else if frame.pass(cw_render::frame::PassKind::Sky).is_some() {
+                    "world"
+                } else {
+                    "gui-only"
+                };
+                let sky = frame.pass(cw_render::frame::PassKind::Sky).map_or(0, |p| p.draws.len());
+                let terrain = frame.pass(cw_render::frame::PassKind::Terrain).map_or(0, |p| p.draws.len());
+                let ready_chunks = r.chunks.iter().filter(|(_, b)| b.is_some()).count();
+                let (passes, draws, skipped, pipelines) = stats.map_or((0, 0, 0, 0), |s| {
+                    (s.render_passes, s.draws, s.skipped, s.pipelines)
+                });
+                eprintln!(
+                    "cw-client Android render: mode={mode} sky={sky} terrain={terrain} ready_chunks={ready_chunks}/{} gpu_passes={passes} gpu_draws={draws} gpu_skipped={skipped} pipelines={pipelines}",
+                    r.chunks.len()
+                );
+            }
+        }
         #[cfg(all(not(target_os = "android"), feature = "debug-overlay"))]
         self.exec.render_with_overlay(&mut self.ctx, frame, &mut self.res, self.overlay.pass());
         #[cfg(all(not(target_os = "android"), not(feature = "debug-overlay")))]
