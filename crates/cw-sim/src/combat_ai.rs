@@ -812,7 +812,7 @@ fn chase_or_attack(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, 
     let d = diff_blocks(t_pos, my_pos);
     let (dx, dy, dz) = (d[0], d[1], d[2]);
     let my_sx = f32_at(&me.0, 0x70);
-    let t_sx = target_width;
+    let t_sx = f32_at(&te.0, 0x70);
     let mut reach = my_sx * 2.0f32 + t_sx;
     // 0x004037ee: line of sight, then the reach by attack.
     let los = path::line_of_sight(world, my_pos, t_pos, true, 200.0);
@@ -1195,7 +1195,7 @@ fn attack_choice(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, st
                 choose_basic(e, guard, haste);
                 break 'choice;
             }
-            let r3 = (my_sx(e) + f32_at(&te.0, 0x70)) * 3.0f32;
+            let r3 = (my_sx(e) + target_width) * 3.0f32;
             if !(r3 * r3 > dsq) {
                 break 'choice;
             }
