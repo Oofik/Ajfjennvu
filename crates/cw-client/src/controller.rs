@@ -1810,10 +1810,12 @@ impl Controller {
                 questtag_animating: self.plx_animating(self.ui.m.questtag),
             };
             // The nameplates (0x00490920..0x0049b18d).
-            let creatures: Vec<ui::target::PlateCreature> = nw
-                .entities
-                .iter()
-                .map(|(k, e)| {
+            let aimed = self.player.aimed_creature;
+            // Stream the world-map entries straight into the candidate filter. Building a
+            // temporary PlateCreature for every entity used to allocate and fill a full-world
+            // vector every frame before the nearby/dead filter ran.
+            let candidates = ui::target::plate_candidates_iter(
+                nw.entities.iter().map(|(k, e)| {
                     let s = nw.states.get(k);
                     ui::target::PlateCreature {
                         id: *k,
@@ -1821,15 +1823,23 @@ impl Controller {
                         render_pos: s.map_or(scene::entity_pos(e), |s| s.riding.render_pos),
                         step_offset: s.map_or(0.0, |s| s.step_offset),
                     }
-                })
-                .collect();
-            let aimed = self.player.aimed_creature;
-            let candidates = ui::target::plate_candidates(&creatures, player_pos, &|c| c == aimed);
+                }),
+                player_pos,
+                &|c| c == aimed,
+            );
             let eye = self.player.camera.eye;
             let ground_light = |x: i32, y: i32, z: i32| i32::from(interact::ground_light_at(world, [i64::from(x) << 16, i64::from(y) << 16, i64::from(z) << 16]));
             let line_of_sight = |to: [i64; 3], max: f32| cw_sim::path::line_of_sight(world, eye, to, true, max);
             let mode_of = |c: i64| nw.entities.get(&c).map(|e| e.0[0x58]);
-            let creature = |c: i64| creatures.iter().find(|p| p.id == c).copied();
+            let creature = |c: i64| nw.entities.get(&c).map(|e| {
+                let s = nw.states.get(&c);
+                ui::target::PlateCreature {
+                    id: c,
+                    entity: e,
+                    render_pos: s.map_or(scene::entity_pos(e), |s| s.riding.render_pos),
+                    step_offset: s.map_or(0.0, |s| s.step_offset),
+                }
+            });
             let plates = ui::PlateSet {
                 inputs: ui::target::PlateInputs {
                     player_id: id,
