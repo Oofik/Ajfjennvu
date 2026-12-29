@@ -2146,25 +2146,35 @@ pub fn build_frame(inputs: &RenderInputs) -> FrameCommands {
 
     // 0x004b35d4..0x004b8bc7: creatures in the gatherer's order (far → near).
     b.begin(PassKind::Creatures, (0x004b_35d4, 0x004b_8bc7), None);
-    let by_id: std::collections::HashMap<i64, usize> =
-        inputs.creatures.iter().enumerate().map(|(i, c)| (c.id, i)).collect();
     let mut ghosts = Vec::new();
-    for id in &inputs.creature_order {
-        let Some(&ci) = by_id.get(id) else { continue };
-        let c = &inputs.creatures[ci];
+    // The client pose builder already walks `creature_order`, so its output is a subsequence
+    // of that list. Use the zero-allocation path there. Keep the ID-map fallback for callers
+    // (including tests) that intentionally supply creatures in a different order.
+    let mut order_cursor = 0usize;
+    let in_draw_order = inputs.creatures.iter().all(|c| {
+        while order_cursor < inputs.creature_order.len() && inputs.creature_order[order_cursor] != c.id {
+            order_cursor += 1;
+        }
+        let found = order_cursor < inputs.creature_order.len();
+        order_cursor += usize::from(found);
+        found
+    });
+    let mut draw_creature = |ci: usize, c: &CreatureInput| {
         // 0x004b4e1b: `0x0047f760(position +0x10, margin +0x88 (height), esp+0xbc)`. Every
         // creature, the local player included; the body, its after-images (0x004b5cf3) and the
         // ghost deferral (0x004b5d53) all sit behind this one test.
         if !sphere_visible(&planes, cam, c.position, c.height, c.cull_distance) {
-            continue;
+            return;
         }
         b.draw.white = c.flash;
         if c.afterimage.active() {
             b.set(|s| s.depth.write = false);
-            for (offset, alpha) in afterimages(c.velocity) {
+            let offsets = afterimages(c.velocity);
+            let translations = offsets.map(|(offset, _)| translation(offset));
+            for ((_, alpha), transform) in offsets.into_iter().zip(translations) {
                 for part in &c.parts {
                     let mut p = part.clone();
-                    p.world = mat_mul(&part.world, &translation(offset));
+                    p.world = mat_mul(&part.world, &transform);
                     p.alpha = alpha;
                     b.model(&p);
                 }
@@ -2173,14 +2183,28 @@ pub fn build_frame(inputs: &RenderInputs) -> FrameCommands {
         }
         if c.ghost > 0.0 {
             ghosts.push(ci);
-            continue;
+            return;
         }
         for part in &c.parts {
             let mut p = part.clone();
             p.alpha = 1.0;
             b.model(&p);
         }
+    };
+    if in_draw_order {
+        for (ci, c) in inputs.creatures.iter().enumerate() {
+            draw_creature(ci, c);
+        }
+    } else {
+        let by_id: std::collections::HashMap<i64, usize> =
+            inputs.creatures.iter().enumerate().map(|(i, c)| (c.id, i)).collect();
+        for id in &inputs.creature_order {
+            if let Some(&ci) = by_id.get(id) {
+                draw_creature(ci, &inputs.creatures[ci]);
+            }
+        }
     }
+    drop(draw_creature);
     b.draw.white = 0.0;
     b.draw.alpha = 1.0;
     // Effects, particles (double-sided cubes), projectiles, in the gatherer's order.
