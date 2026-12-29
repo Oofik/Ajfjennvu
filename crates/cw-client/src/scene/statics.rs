@@ -18,7 +18,7 @@ use cw_render::frame::D3dMatrix;
 use cw_render::passes::{ModelDraw, sphere_visible};
 use cw_world::zone::Static;
 
-use super::beam::{BeamArgs, draw_beam, pre_rotate_x};
+use super::beam::{BeamArgs, draw_beam_into, pre_rotate_x};
 use super::math::*;
 use super::{FarEntry, FarObject, ModelInfo, SceneCtx, entity_pos, zones_around};
 use crate::particles::ParticleSystem;
@@ -123,7 +123,7 @@ pub fn zone_objects(
                 }
                 // 0x004b2dfd: the beam.
                 if s.kind == 6 && s.b30 != 0 {
-                    objects.extend(draw_beam(ctx, &static_beam(s, gc.clock_ms), particles, rng));
+                    draw_beam_into(ctx, &static_beam(s, gc.clock_ms), particles, rng, objects);
                 }
                 // 0x004b300e: squared distance of the position (not the centre).
                 let dist2 = length_sq(float_from_fixed(sub3(pos, cam)));
