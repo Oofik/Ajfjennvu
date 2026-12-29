@@ -74,6 +74,8 @@ pub struct Server {
     pub projectiles: Mutex<Vec<cw_sim::projectile::Projectile>>,
     /// `world+0x8000bc`: the tick's millisecond counter (`cw_sim::day`).
     pub clock: Mutex<cw_sim::day::Clock>,
+    /// Per-tick heap scratch, retained across 20 ms server ticks.
+    pub tick_scratch: Mutex<TickScratch>,
     pub seed: i32,
     pub running: AtomicBool,
     /// `--verbose`: log client packets and creature spawns.
@@ -109,6 +111,7 @@ impl Server {
             projectiles: Mutex::new(Vec::new()),
             interacts: Mutex::new(Vec::new()),
             clock: Mutex::new(cw_sim::day::Clock::default()),
+            tick_scratch: Mutex::new(TickScratch::default()),
             seed,
             running: AtomicBool::new(true),
             verbose: false,
@@ -249,9 +252,20 @@ pub fn tick_loop(server: Arc<Server>) {
 /// (`world+0x8000bc`, `cw_sim::day`), the live projectiles (`world+0x14`) and the logging
 /// switches. The server keeps it in [`Server`]; the client's singleplayer world keeps its own
 /// (`cw-client` `singleplayer.rs`).
+/// Reusable temporary storage for the per-creature world tick.
+#[derive(Default)]
+pub struct TickScratch {
+    /// Stable entity-ID snapshot; entities may be removed while they are being updated.
+    pub entity_ids: Vec<i64>,
+    /// Active buffs reused by each sequential creature update.
+    pub live_buffs: Vec<cw_sim::combat::Buff>,
+}
+
 pub struct TickCtx<'a> {
     pub clock: &'a mut cw_sim::day::Clock,
     pub projectiles: &'a mut Vec<cw_sim::projectile::Projectile>,
+    pub entity_ids: &'a mut Vec<i64>,
+    pub live_buffs: &'a mut Vec<cw_sim::combat::Buff>,
     /// `--verbose`: log spawns and the combat details.
     pub verbose: bool,
     /// Print the "Missions of region .. activated." line (the dedicated server's log).
@@ -277,7 +291,8 @@ pub fn world_tick(server: &Server, world: &mut World, entities: &mut BTreeMap<i6
     let mut projectiles = server.projectiles.lock().unwrap();
     let mut rng = server.tick_rng.lock().unwrap();
     std::mem::swap(&mut world.rng, &mut rng);
-    let mut ctx = TickCtx { clock: &mut clock, projectiles: &mut projectiles, verbose: server.verbose, log_regions: true, deferred_saves: None };
+    let mut scratch = server.tick_scratch.lock().unwrap();
+    let mut ctx = TickCtx { clock: &mut clock, projectiles: &mut projectiles, entity_ids: &mut scratch.entity_ids, live_buffs: &mut scratch.live_buffs, verbose: server.verbose, log_regions: true, deferred_saves: None };
     world_tick_with(&mut ctx, world, entities, states, dt, interacts, hits, passives, missions, out, &mut |_, _, _, _| {});
     std::mem::swap(&mut world.rng, &mut rng);
 }
@@ -371,9 +386,10 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
     }
     // The per-creature loop (0x005362e2, id order): a player's queued interactions, then
     // the HP clamp, timers, buffs, regeneration and threat of `update_creature`.
-    let ids: Vec<i64> = entities.keys().copied().collect();
-    let mut live_buffs = Vec::new();
-    for id in ids {
+    ctx.entity_ids.clear();
+    ctx.entity_ids.extend(entities.keys().copied());
+    ctx.live_buffs.clear();
+    for id in ctx.entity_ids.iter().copied() {
         // 0x005362ac: the creature's interaction queue (`creature+0x130c`) is dispatched for
         // every creature: a player's client packets, a villager's RandomInteraction uses.
         // Each player's queue is consumed exactly once, so move it out instead of cloning every interaction.
@@ -387,7 +403,7 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
         if !entities.contains_key(&id) {
             continue;
         }
-        if update_creature_with_scratch(world, entities, states, ctx.projectiles, &mut dirty, id, dt, out, &mut live_buffs) {
+        if update_creature_with_scratch(world, entities, states, ctx.projectiles, &mut dirty, id, dt, out, ctx.live_buffs) {
             move_creature(world, entities, states, id, dt, out);
         }
         hook(world, entities, states, id);
