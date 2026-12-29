@@ -179,6 +179,9 @@ impl ChunkRecord {
 pub struct ChunkRing {
     pub window: ChunkWindow,
     pub records: Vec<ChunkRecord>,
+    /// Sorted mesh-job order is identical until the chunk-window origin or size changes.
+    jobs_origin: Option<([i32; 2], i32)>,
+    jobs: Vec<MeshJob>,
 }
 
 impl Default for ChunkRing {
@@ -189,7 +192,7 @@ impl Default for ChunkRing {
 
 impl ChunkRing {
     pub fn new(size: i32) -> ChunkRing {
-        ChunkRing { window: ChunkWindow { origin: [0, 0], size }, records: vec![ChunkRecord::default(); (size * size) as usize] }
+        ChunkRing { window: ChunkWindow { origin: [0, 0], size }, records: vec![ChunkRecord::default(); (size * size) as usize], jobs_origin: None, jobs: Vec::new() }
     }
 
     /// The ring slot of chunk `(x, y)` (`((y % n) * n + x % n) * 0x268 + GC+0x2e0`).
@@ -476,20 +479,28 @@ pub fn chunk_mesh_pass(shared: &ClientShared) -> bool {
     // The window origin the ring holds is the one of lock B (the original reads `GC+0x2ac`
     // under B at 0x0046910b; the ring has no copy of its own).
     ring.window.origin = origin;
-    let mut jobs: Vec<MeshJob> = Vec::new();
-    for x in origin[0]..origin[0] + n {
-        for y in origin[1]..origin[1] + n {
-            if x < 0 || y < 0 || x >= CHUNK_LIMIT || y >= CHUNK_LIMIT {
-                continue;
+    // Work order depends only on the chunk window. Re-sort only when it moves; this pass
+    // runs every 5 ms, while the player usually remains in the same window for many frames.
+    let mut jobs = std::mem::take(&mut ring.jobs);
+    let mut jobs_origin = ring.jobs_origin;
+    if jobs_origin != Some((origin, n)) {
+        jobs.clear();
+        jobs.reserve((n.max(0) as usize).saturating_mul(n.max(0) as usize));
+        for x in origin[0]..origin[0] + n {
+            for y in origin[1]..origin[1] + n {
+                if x < 0 || y < 0 || x >= CHUNK_LIMIT || y >= CHUNK_LIMIT {
+                    continue;
+                }
+                let dx = x - n / 2 - origin[0];
+                let dy = y - n / 2 - origin[1];
+                let d = (dx.wrapping_mul(dx)).wrapping_add(dy.wrapping_mul(dy)) as u32;
+                jobs.push(MeshJob { slot: ring.index(x, y), dist2: d, x, y });
             }
-            let dx = x - n / 2 - origin[0];
-            let dy = y - n / 2 - origin[1];
-            let d = (dx.wrapping_mul(dx)).wrapping_add(dy.wrapping_mul(dy)) as u32;
-            jobs.push(MeshJob { slot: ring.index(x, y), dist2: d, x, y });
         }
+        // 0x00469370: std::sort by the distance (`+4`), ascending.
+        cw_math::sort::msvc_sort(&mut jobs, |a, b| a.dist2 < b.dist2);
+        jobs_origin = Some((origin, n));
     }
-    // 0x00469370: std::sort by the distance (`+4`), ascending.
-    cw_math::sort::msvc_sort(&mut jobs, |a, b| a.dist2 < b.dist2);
     let budget = vertex_budget(shared.render_distance.load(Ordering::Relaxed));
     let mut may_build = true;
     let mut built = false;
@@ -538,6 +549,8 @@ pub fn chunk_mesh_pass(shared: &ClientShared) -> bool {
         }
         total = total.wrapping_add(ring.records[j.slot].vertex_count() as i64);
     }
+    ring.jobs = jobs;
+    ring.jobs_origin = jobs_origin;
     built
 }
 
