@@ -271,6 +271,12 @@ pub fn static_effect(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
 
 #[allow(clippy::too_many_arguments)]
 pub fn static_effect_with_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, s: &Static, play_ms: i32, dt: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool, ids: &mut Vec<i64>) {
+    let effect = StaticEffectInfo::from(s);
+    static_effect_snapshot_with_scratch(world, entities, states, &effect, play_ms, dt, out, dirty, verbose, ids);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn static_effect_snapshot_with_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, s: &StaticEffectInfo, play_ms: i32, dt: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool, ids: &mut Vec<i64>) {
     if s.b30 == 0 {
         return;
     }
@@ -283,7 +289,7 @@ pub fn static_effect_with_scratch(world: &mut World, entities: &mut BTreeMap<i64
     if !fire {
         return;
     }
-    let spos = [s.x, s.y, s.z];
+    let spos = s.position;
     ids.clear();
     ids.extend(entities.keys().copied());
     for oid in ids.iter().copied() {
@@ -719,6 +725,22 @@ fn explode(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: 
         }
         states.entry(id).or_default().modes.hit_set.insert(oid);
         let _ = creature_attack(world, entities, states, oid, Some(id), dmg, crit, true, 0.0, 0, dir, out, dirty, verbose, true, 0, 0, true);
+    }
+}
+
+/// The small immutable subset an open static trap needs after its source zone has
+/// been released. Copying these scalar fields avoids cloning the static's full inventory.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StaticEffectInfo {
+    pub kind: u8,
+    pub b30: u8,
+    pub f34: u32,
+    pub position: [i64; 3],
+}
+
+impl From<&Static> for StaticEffectInfo {
+    fn from(s: &Static) -> Self {
+        Self { kind: s.kind, b30: s.b30, f34: s.f34, position: [s.x, s.y, s.z] }
     }
 }
 
