@@ -434,6 +434,22 @@ mod tests {
     }
 
     #[test]
+    fn mobile_five_actions_are_hit_tested_in_the_requested_order() {
+        let layout = control_layout(1080.0, 2340.0);
+        let hit = |p: [f32; 2]| touch_button_at(p[0] as f64, p[1] as f64, 1080.0, 2340.0);
+        assert_eq!(
+            layout.actions.map(hit),
+            [
+                Some(TouchButton::Dodge),
+                Some(TouchButton::Potion),
+                Some(TouchButton::Skill1),
+                Some(TouchButton::Skill2),
+                Some(TouchButton::Skill3),
+            ]
+        );
+    }
+
+    #[test]
     fn mobile_action_targets_do_not_overlap_the_attack_center() {
         let layout = control_layout(1080.0, 2340.0);
         for action in layout.actions {
