@@ -603,7 +603,16 @@ fn world_creation_valid(name: &str, seed: &str, worlds: &[WorldEntry]) -> bool {
 /// Menus do not depend on the background world and must remain usable while the initial
 /// title world is loading. Actual world entry hides these roots before calling start_world,
 /// so a pending switch still activates the loading frame immediately.
+///
+/// Desktop keeps the original near-unmeshed-chunk gate. On Android that gate could turn a
+/// transient missing mesh into a full-screen GUI-only frame after gameplay had already
+/// started. Mobile keeps the transition wait (world_pending), while letting the renderer
+/// stream nearby chunks without replacing the entire world view.
 pub fn should_show_wait(ui: &GameUi, game: &GameView) -> bool {
+    should_show_wait_with_mesh_gate(ui, game, !cfg!(target_os = "android"))
+}
+
+fn should_show_wait_with_mesh_gate(ui: &GameUi, game: &GameView, wait_for_nearby_mesh: bool) -> bool {
     let m = &ui.m;
     let menu_open = ui.visible(m.start_root)
         || ui.visible(m.char_create_root)
@@ -611,7 +620,8 @@ pub fn should_show_wait(ui: &GameUi, game: &GameView) -> bool {
         || ui.visible(m.world_create_root)
         || ui.visible(m.server_root)
         || ui.visible(m.world_select_root);
-    !menu_open && (game.load_distance < 8.0 || game.world_pending)
+    let nearby_mesh_pending = wait_for_nearby_mesh && game.load_distance < 8.0;
+    !menu_open && (nearby_mesh_pending || game.world_pending)
 }
 
 /// The screen rules at the start of `update` 0x00488ee0 (0x00488f.. to 0x00489ca0). Emits
@@ -827,6 +837,35 @@ mod tests {
         assert!(should_show_wait(&ui, &game));
         game.load_distance = 8.0;
         assert!(!should_show_wait(&ui, &game));
+    }
+
+    #[test]
+    fn mobile_wait_does_not_reappear_for_streaming_meshes_after_world_entry() {
+        let (mut ui, mut game) = setup();
+        let m = ui.m.clone();
+        for screen in [
+            m.start_root,
+            m.char_create_root,
+            m.char_select_root,
+            m.world_create_root,
+            m.server_root,
+            m.world_select_root,
+        ] {
+            ui.set_visible(screen, false);
+        }
+
+        // A real world switch must still show the loading screen on mobile.
+        game.world_pending = true;
+        game.load_distance = 0.0001;
+        assert!(should_show_wait_with_mesh_gate(&ui, &game, false));
+
+        // Once the world switch completes, a nearby mesh being built must not replace
+        // gameplay with the blue GUI-only frame on Android.
+        game.world_pending = false;
+        assert!(!should_show_wait_with_mesh_gate(&ui, &game, false));
+
+        // Desktop retains its original near-mesh loading behaviour.
+        assert!(should_show_wait_with_mesh_gate(&ui, &game, true));
     }
 
     #[test]
