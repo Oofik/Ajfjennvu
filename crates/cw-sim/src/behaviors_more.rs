@@ -487,8 +487,8 @@ fn interact_record(target: [i32; 3], kind: u8) -> Interact {
 /// one of the house's statics and still free; otherwise, once the timer is 0, a random static
 /// of the house's day list (06:00..23:00) or night list becomes the target when free (timer
 /// 20000 ms, goal the static's position, goal radius 2, a path search). Outside a house the
-/// target stays when it is a free static of the 2x2 static cells from `(cx - 1, cy - 1)` (a
-/// quirk: the cell ranges stop before `c + 1`); otherwise, once the timer is 0, a random
+/// target stays when it is a free static in the surrounding 3x3 static cells from
+/// `(cx - 1, cy - 1)` through `(cx + 1, cy + 1)`; otherwise, once the timer is 0, a random
 /// static of kind 0x10, 0x12 or 0x44 in those cells within sight (0x004d4d80, 200 blocks)
 /// becomes the target when free, with its goal raised out of solid blocks and lowered onto
 /// the ground. Without a target the path and target clear and the next behaviour runs.
