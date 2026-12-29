@@ -147,8 +147,10 @@ pub struct MobileHudOverlay {
     vertices: Vec<Vertex>,
     buffer: Option<wgpu::Buffer>,
     buffer_capacity: u64,
-    /// CPU-side HUD vertices changed since the last GPU upload.
+    /// Static HUD geometry or buffer allocation changed since the last full upload.
     buffer_dirty: bool,
+    /// Only the joystick knob's vertex range changed since the last partial upload.
+    knob_dirty: bool,
     pipeline: Option<wgpu::RenderPipeline>,
     pipeline_format: Option<wgpu::TextureFormat>,
 }
@@ -281,6 +283,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         self.cached_size = Some((width, height));
         self.cached_stick = [0; 2];
         self.buffer_dirty = true;
+        self.knob_dirty = false;
     }
 
     /// Move only the already-built joystick knob. The old code recalculated every circle and
@@ -297,7 +300,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             vertex.position[1] += shift[1];
         }
         self.cached_stick = stick;
-        self.buffer_dirty = true;
+        self.knob_dirty = true;
     }
 }
 
@@ -395,11 +398,22 @@ impl OverlayPass for MobileHudOverlay {
             }));
             self.buffer_capacity = capacity;
             self.buffer_dirty = true;
+            self.knob_dirty = false;
         }
+        let buffer = self.buffer.as_ref().expect("buffer was allocated");
         if self.buffer_dirty {
-            let buffer = self.buffer.as_ref().expect("buffer was allocated");
             queue.write_buffer(buffer, 0, bytes);
             self.buffer_dirty = false;
+            self.knob_dirty = false;
+        } else if self.knob_dirty {
+            // Stick movement changes only this small range; leave the static circles and
+            // button backplates resident on the GPU instead of retransferring the whole HUD.
+            let (start, end) = self.knob_vertices;
+            if let Some(knob) = self.vertices.get(start..end) {
+                let offset = (start * size_of::<Vertex>()) as u64;
+                queue.write_buffer(buffer, offset, bytemuck::cast_slice(knob));
+            }
+            self.knob_dirty = false;
         }
         let buffer = self.buffer.as_ref().expect("buffer was allocated");
 
