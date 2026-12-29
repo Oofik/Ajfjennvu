@@ -250,7 +250,7 @@ pub fn spawn_location_update(world: &mut World, entities: &mut BTreeMap<i64, Ent
     // 0x00428bf9: the nearest player (hostile type 0) in the creature map; none within 256
     // blocks (65536 squared) freezes the walk.
     let me = pos_at(&entities[&id].0);
-    let mut min = 40000.0f32;
+    let mut min = 65536.0f32;
     for o in entities.values() {
         if o.0[0x50] != 0 {
             continue;
