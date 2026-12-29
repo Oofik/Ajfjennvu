@@ -34,6 +34,20 @@ jobs:
       - name: Install cargo-apk2
         run: cargo install cargo-apk2 --locked --version 1.7.0
 
+      - name: Create temporary signing key for this release-profile test APK
+        run: |
+          keytool -genkeypair -v \
+            -keystore "$RUNNER_TEMP/cw-release.keystore" \
+            -storepass android \
+            -keypass android \
+            -alias androiddebugkey \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+          echo "CARGO_APK_RELEASE_KEYSTORE=$RUNNER_TEMP/cw-release.keystore" >> "$GITHUB_ENV"
+          echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=android" >> "$GITHUB_ENV"
+
       - name: Build optimized release APK
         env:
           RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384"
