@@ -2526,7 +2526,7 @@ mod tests {
     }
 
     fn inputs(world: &dyn WorldSampler) -> RenderInputs<'_> {
-        RenderInputs {
+        let mut inputs = RenderInputs {
             mode: FrameMode::World,
             screen: [800, 600],
             white_clear: false,
@@ -2537,7 +2537,7 @@ mod tests {
             camera_block_kind: 0,
             player_position: [0, 0, 0],
             previous_frustum: [[0.0, 0.0, 0.0, 1.0]; 6],
-            visible_chunks: (0..4).collect(),
+            visible_chunks: Vec::new(),
             window: ChunkWindow { origin: [0, 0], size: 2 },
             chunks: (0..4)
                 .map(|i| ChunkInput {
@@ -2583,7 +2583,9 @@ mod tests {
             map_compass: None,
             map: None,
             world,
-        }
+        };
+        inputs.visible_chunks = collect_visible_chunks(&inputs, &inputs.previous_frustum).into_iter().map(|(idx, _)| idx).collect();
+        inputs
     }
 
     #[test]
