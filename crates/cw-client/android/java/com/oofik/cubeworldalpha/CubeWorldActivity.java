@@ -13,6 +13,9 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.Locale;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -254,7 +257,16 @@ public final class CubeWorldActivity extends NativeActivity {
 
                 String lower = name.toLowerCase(Locale.ROOT);
                 // The Windows client/server executables and DLLs are not used on Android.
+                // Still count their decompressed bytes: closeEntry() drains the entry, and
+                // skipped binaries must not bypass the archive's total expansion limit.
                 if (lower.endsWith(".exe") || lower.endsWith(".dll")) {
+                    int read;
+                    while ((read = zip.read(buffer)) != -1) {
+                        totalBytes += read;
+                        if (totalBytes > MAX_UNCOMPRESSED_BYTES) {
+                            throw new IOException("The extracted ZIP exceeds the 256 MB safety limit.");
+                        }
+                    }
                     zip.closeEntry();
                     continue;
                 }
@@ -366,10 +378,25 @@ public final class CubeWorldActivity extends NativeActivity {
             return;
         }
         File marker = new File(basePath, STATUS_FILE);
-        try (FileOutputStream output = new FileOutputStream(marker, false)) {
-            output.write(status.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            output.flush();
+        File temporary = new File(basePath, STATUS_FILE + ".tmp");
+        try {
+            try (FileOutputStream output = new FileOutputStream(temporary, false)) {
+                output.write(status.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                output.flush();
+                output.getFD().sync();
+            }
+            try {
+                Files.move(
+                    temporary.toPath(),
+                    marker.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE
+                );
+            } catch (AtomicMoveNotSupportedException | UnsupportedOperationException error) {
+                Files.move(temporary.toPath(), marker.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException error) {
+            temporary.delete();
             android.util.Log.e("CubeWorldAlpha", "Cannot write import status", error);
         }
     }
