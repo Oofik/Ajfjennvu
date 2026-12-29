@@ -265,7 +265,7 @@ pub fn snap_wall_item(world: &World, it: &mut GroundItem) {
 /// 0.25) * 10` (× 5 for kind 8; `spawnLevel` 0x004d2340 at the static), magic for kind 6
 /// (`creatureAttack` 0x004cfd50 with stun factor 0 and `show`).
 pub fn static_effect(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, s: &Static, play_ms: i32, dt: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool) {
-    let mut ids = Vec::new();
+    let mut ids = entities.keys().copied().collect();
     static_effect_with_scratch(world, entities, states, s, play_ms, dt, out, dirty, verbose, &mut ids);
 }
 
@@ -290,8 +290,8 @@ pub fn static_effect_snapshot_with_scratch(world: &mut World, entities: &mut BTr
         return;
     }
     let spos = s.position;
-    ids.clear();
-    ids.extend(entities.keys().copied());
+    // The caller supplies one sorted entity-ID snapshot for the whole statics pass.
+    // Trap hits can mutate entity state, but this pass does not insert/remove entity keys.
     for oid in ids.iter().copied() {
         let Some(o) = entities.get(&oid) else { continue };
         let opos = pos_at(&o.0);
