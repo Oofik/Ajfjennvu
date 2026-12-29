@@ -364,6 +364,7 @@ pub struct Controller {
     /// Scene draw lists reused between frames.
     scene_pieces_scratch: scene::ScenePieces,
     /// Viewport used for the last mobile quick-slot layout.
+    mobile_hud_screen: Option<[i32; 2]>,
     /// Zones the tick changed, to mark for remeshing after the world lock is released.
     dirty_zones: std::collections::BTreeSet<(i32, i32)>,
     /// The join asked for every chunk to be remeshed.
