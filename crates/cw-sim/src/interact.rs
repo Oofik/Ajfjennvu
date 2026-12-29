@@ -215,6 +215,10 @@ pub fn statics_pass(world: &mut World, entities: &mut BTreeMap<i64, EntityData>,
 
 #[allow(clippy::too_many_arguments)]
 pub fn statics_pass_with_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, crate::combat::CreatureState>, active: &[(i32, i32)], players: &[[i64; 3]], dt: i32, play_ms: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool, ids: &mut Vec<i64>) {
+    // All trap effects in this pass consume the same ascending-ID snapshot. Entity keys are
+    // stable until the later creature-removal pass; only their contents change here.
+    ids.clear();
+    ids.extend(entities.keys().copied());
     for &(zx, zy) in active {
         items_pass(world, zx, zy, dt, out);
         let n = world.zone(zx, zy).map_or(0, |z| z.statics.len());
