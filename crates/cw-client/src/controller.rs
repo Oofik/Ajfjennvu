@@ -3067,7 +3067,7 @@ fn map_creatures_into(entities: &BTreeMap<i64, EntityData>, states: &BTreeMap<i6
                 hair_color: [e.0[0x6a], e.0[0x6b], e.0[0x6c]],
             }
         })
-    ));
+    );
 }
 
 /// One ring record as `render` copies it out of lock C: version, coordinates, meshes.
