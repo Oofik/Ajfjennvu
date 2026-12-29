@@ -812,7 +812,7 @@ fn chase_or_attack(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, 
     let d = diff_blocks(t_pos, my_pos);
     let (dx, dy, dz) = (d[0], d[1], d[2]);
     let my_sx = f32_at(&me.0, 0x70);
-    let t_sx = f32_at(&te.0, 0x70);
+    let t_sx = target_width;
     let mut reach = my_sx * 2.0f32 + t_sx;
     // 0x004037ee: line of sight, then the reach by attack.
     let los = path::line_of_sight(world, my_pos, t_pos, true, 200.0);
@@ -1007,9 +1007,14 @@ fn chase(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &m
 /// `0x00403b59..0x00404f3f`: the move chosen in reach, and the aim.
 fn attack_choice(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, ai: &mut CreatureAi, id: i64, tid: i64, elapsed: i32, cs: &mut CombatState, special: i32, d: [f32; 3]) {
     let (guard, haste) = guard_haste(states, id);
-    let st = states.entry(id).or_default().clone();
-    let te = entities[&tid].clone();
-    let t_pos = pos_at(&te.0);
+    // Combat selection needs only the target's position and two scale components. Cloning
+    // the complete EntityData and CreatureState here copied inventory, threat and buff data
+    // on every attack decision.
+    let (t_pos, target_height, target_width) = {
+        let te = entities.get(&tid).expect("combat target");
+        (pos_at(&te.0), f32_at(&te.0, 0x78), f32_at(&te.0, 0x70))
+    };
+    let st = states.entry(id).or_default();
     let e = ent(entities, id);
     let my_pos = pos_at(&e.0);
     let (mut ax, mut ay, mut az) = (d[0], d[1], d[2]);
@@ -1122,7 +1127,7 @@ fn attack_choice(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, st
                 break 'choice;
             }
             if f32_at(&e.0, 0x160) > 0.5f32 && world.rng.rand() % 2 != 0 {
-                choose_special(e, &st, guard, haste);
+                choose_special(e, st, guard, haste);
             } else {
                 choose_basic(e, guard, haste);
             }
@@ -1156,7 +1161,7 @@ fn attack_choice(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, st
                 set_mode(e, 0x25);
                 // The aim written here (the offset raised by 0.4 target heights) is overwritten
                 // below (0x00404f21).
-                let lift = [fix(0.0), fix(0.0), fix(f32_at(&te.0, 0x78) * 0.4f32)];
+                let lift = [fix(0.0), fix(0.0), fix(target_height * 0.4f32)];
                 let p = [t_pos[0].wrapping_sub(my_pos[0]).wrapping_add(lift[0]), t_pos[1].wrapping_sub(my_pos[1]).wrapping_add(lift[1]), t_pos[2].wrapping_sub(my_pos[2]).wrapping_add(lift[2])];
                 set_vec3f(&mut e.0, 0x150, pos_blocks(p));
             }
