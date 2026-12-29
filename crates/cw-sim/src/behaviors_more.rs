@@ -717,9 +717,11 @@ pub struct CompanionBehavior {
 /// radius 2), the search continues and true.
 pub fn companion_update(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, path: &mut path::PathState, id: i64, elapsed: i32, this: &mut CompanionBehavior, out: &mut ServerUpdate) -> bool {
     let _ = out;
-    // 0x004057b9: snapshot only the fields needed from the leader. EntityData is a
-    // multi-kilobyte record; cloning it for every companion tick needlessly copies inventory,
-    // appearance and equipment data.
+    // ID 0 is the null leader sentinel. Otherwise snapshot only the fields needed:
+    // EntityData is a multi-kilobyte record and must not be cloned on every companion tick.
+    if this.leader == 0 {
+        return false;
+    }
     let Some((lp, leader_width)) = entities
         .get(&this.leader)
         .map(|leader| (pos_at(&leader.0), f32_at(&leader.0, 0x70)))
