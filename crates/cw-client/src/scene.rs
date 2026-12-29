@@ -425,6 +425,8 @@ pub struct ScenePieces {
     /// light × the world material, 0x004b4e70..0x004b5b44): the colour argument of the pose
     /// draw `0x004128f0` (0x004b5cf3, 0x004b5db2). See [`creatures::body_material`].
     pub body_materials: BTreeMap<i64, [f32; 4]>,
+    /// Per-creature pass outputs reused between frames.
+    pub pass_effects: creatures::PassEffects,
     /// Airships, projectiles, beams and other models of the creature pass
     /// (`RenderInputs::creature_extras`), including the particles.
     pub creature_extras: Vec<ModelDraw>,
@@ -464,6 +466,7 @@ impl ScenePieces {
         self.objects.clear();
         self.creature_order.clear();
         self.body_materials.clear();
+        self.pass_effects.clear();
         self.creature_extras.clear();
         self.shadows.clear();
         for ribbon in &mut self.ribbons { ribbon.clear(); }
@@ -1361,7 +1364,8 @@ pub fn gather_scene_into(
         show_paths: gc.show_paths,
         airships: &gc.airships,
     };
-    let mut effects = creatures::PassEffects::default();
+    let mut effects = std::mem::take(&mut out.pass_effects);
+    effects.clear();
     creatures::creature_pass_with(&ctx, &inputs, particles, rng, &mut out, &mut effects);
     // 0x004b7db6..0x004b8138: particles, double-sided.
     particles.draw_into(
@@ -1393,8 +1397,11 @@ pub fn gather_scene_into(
     // `creature+0x1d10` flags, cleared (0x004b411d, 0x004b4129) and set again by each pose
     // draw (0x0041293b).
     effects.apply_flags(&mut gc.explode_pending);
-    gc.flash_lights.extend(effects.flash_lights);
-    out.body_materials = effects.body_materials;
+    gc.flash_lights.extend(effects.flash_lights.drain(..));
+    // Swap the filled body-material map with the cleared frame map so neither allocation is
+    // dropped; each one is reused on alternating frames.
+    std::mem::swap(&mut out.body_materials, &mut effects.body_materials);
+    out.pass_effects = effects;
     // 0x004bbabc..0x004bbb16: the item preview keeps turning while the HUD shows.
     if hud_visible {
         gc.item_preview_rotation = hud::item_preview_spin(gc.item_preview_rotation, dt_ms);
