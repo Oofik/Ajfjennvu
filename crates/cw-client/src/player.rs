@@ -2115,8 +2115,9 @@ mod tests {
         let mut out = ServerUpdate::default();
         let mut projectiles = Vec::new();
         let mut dirty = std::collections::BTreeSet::new();
+        let mut sneak_zones = Vec::new();
         if cw_sim::update::update_creature(world, entities, states, &mut projectiles, &mut dirty, id, 20, &mut out) {
-            cw_sim::physics::move_creature(world, entities, states, id, 20, &mut out);
+            cw_sim::physics::move_creature(world, entities, states, &mut sneak_zones, id, 20, &mut out);
         }
     }
 
