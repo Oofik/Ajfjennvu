@@ -2182,6 +2182,21 @@ fn case_mode59(cx: &mut Cx) {
     cx.shoot(&sh);
 }
 
+/// A creature's last target uses ID 0 as the no-target sentinel, even if a spawned
+/// creature at map key 0 exists. Fall back to the summoner when there is no live target.
+fn summon_look_source(
+    entities: &BTreeMap<i64, EntityData>,
+    summoner: i64,
+    target: i64,
+) -> &EntityData {
+    if target != 0 {
+        if let Some(source) = entities.get(&target) {
+            return source;
+        }
+    }
+    &entities[&summoner]
+}
+
 /// Case idx 12, mode 0x5c (0x0053b568): summon a pet (at most three per owner) with id one below
 /// the smallest id in the world.
 fn case_summon(cx: &mut Cx) {
@@ -2229,7 +2244,7 @@ fn case_summon(cx: &mut Cx) {
         }
         2 => {
             let src_id = cx.states.get(&id).map_or(0, |s| s.last_target);
-            let src = cx.entities.get(&src_id).unwrap_or(&cx.entities[&id]);
+            let src = summon_look_source(cx.entities, id, src_id);
             wi32(&mut pet.0, 0x54, i32_at(&src.0, 0x54));
             pet.0[0x2f0..0x1128].copy_from_slice(&src.0[0x2f0..0x1128]);
             pet.0[0x68..0x114].copy_from_slice(&src.0[0x68..0x114]);
@@ -2308,6 +2323,9 @@ fn case_tame(cx: &mut Cx) {
     }
     let id = cx.id;
     let fid = cx.states.get(&id).map_or(0, |s| s.last_target);
+    if fid == 0 {
+        return;
+    }
     let Some(f) = cx.entities.get(&fid) else { return };
     let food = 0x2f0 + 12 * 0x118;
     if f.0[food] != 0x14 {
@@ -2421,6 +2439,36 @@ pub fn active_buff_effect(world: &mut World, entities: &mut BTreeMap<i64, Entity
             let _ = crate::combat_ai::creature_attack(world, entities, states, id, src, f32_at(b, 4), false, false, 0.0, 0, [0.0; 3], out, dirty, false, true, 0, 0, false);
         }
         _ => {}
+    }
+}
+
+
+#[cfg(test)]
+mod summon_look_tests {
+    use super::*;
+
+    #[test]
+    fn null_last_target_falls_back_to_the_summoner_even_when_entity_zero_exists() {
+        let mut zero = EntityData::ZERO;
+        wi32(&mut zero.0, 0x54, 99);
+        let mut summoner = EntityData::ZERO;
+        wi32(&mut summoner.0, 0x54, 11);
+        let entities = BTreeMap::from([(0, zero), (5, summoner)]);
+
+        let source = summon_look_source(&entities, 5, 0);
+        assert_eq!(i32_at(&source.0, 0x54), 11);
+    }
+
+    #[test]
+    fn summon_look_uses_a_live_nonzero_target() {
+        let mut summoner = EntityData::ZERO;
+        wi32(&mut summoner.0, 0x54, 11);
+        let mut target = EntityData::ZERO;
+        wi32(&mut target.0, 0x54, 22);
+        let entities = BTreeMap::from([(5, summoner), (7, target)]);
+
+        let source = summon_look_source(&entities, 5, 7);
+        assert_eq!(i32_at(&source.0, 0x54), 22);
     }
 }
 
