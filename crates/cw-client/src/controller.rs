@@ -1623,12 +1623,14 @@ impl Controller {
         if let Some(r) = request
             && self.session.is_some()
         {
-            self.start_world(r.seed as i32, &r.name);
             let m = self.ui.m.clone();
-            self.ui.set_visible(m.gui_root, true);
-            for n in [m.char_create_root, m.char_select_root, m.world_select_root] {
+            // Hide the connection/selection screens before starting the world so start_world
+            // sees the destination screen state and can enable its loading overlay immediately.
+            for n in [m.char_create_root, m.char_select_root, m.world_select_root, m.server_root] {
                 self.ui.set_visible(n, false);
             }
+            self.ui.set_visible(m.gui_root, true);
+            self.start_world(r.seed as i32, &r.name);
         }
         drop(ui);
         // The world tick and everything under lock A.
