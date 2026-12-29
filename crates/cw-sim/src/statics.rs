@@ -379,8 +379,6 @@ pub fn despawn_with_scratch(world: &mut World, entities: &mut BTreeMap<i64, Enti
 pub fn despawn_with_players_and_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, players: &[[i64; 3]], ids: &mut Vec<i64>, gone: &mut Vec<i64>) {
     ids.clear();
     ids.extend(entities.keys().copied());
-    target_ids.clear();
-    target_ids.extend(ids.iter().copied());
     gone.clear();
     for id in ids.iter().copied() {
         let o = &entities[&id];
@@ -784,6 +782,10 @@ pub fn dead_creatures_with_scratch(world: &mut World, entities: &mut BTreeMap<i6
 pub fn dead_creatures_with_target_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, dt: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>, verbose: bool, ids: &mut Vec<i64>, gone: &mut Vec<i64>, target_ids: &mut Vec<i64>) {
     ids.clear();
     ids.extend(entities.keys().copied());
+    // All keys remain stable until the deferred deletion below, so bomb explosions can share
+    // this single sorted target snapshot instead of recollecting the map for each bomb.
+    target_ids.clear();
+    target_ids.extend(ids.iter().copied());
     gone.clear();
     for id in ids.iter().copied() {
         let Some(o) = entities.get(&id) else { continue };
