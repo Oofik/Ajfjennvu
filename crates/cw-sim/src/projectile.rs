@@ -324,21 +324,10 @@ fn boxes_overlap(p: [i64; 3], half: f32, tpos: [i64; 3], scale: [f32; 3]) -> boo
 pub fn update_projectiles(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, projectiles: &mut Vec<Projectile>, dt: i32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>) {
     let dt_f = dt as f32;
     let dt_s = dt_f * 0.001f32;
-    // 0x546830: the removal list; 0x54683b: for (it = world->projectiles.begin(); ...).
-    let mut remove = vec![false; projectiles.len()];
-    for (idx, p) in projectiles.iter_mut().enumerate() {
-        if !update_one(world, entities, states, p, dt, dt_s, out, dirty) {
-            // 0x546b28: removeList.push_back(it)
-            remove[idx] = true;
-        }
-    }
-    // 0x546b79..0x546c02: erase every listed projectile.
-    let mut i = 0;
-    projectiles.retain(|_| {
-        let keep = !remove[i];
-        i += 1;
-        keep
-    });
+    // Projectiles never inspect their neighbours, so retain_mut can apply each update and
+    // remove expired entries in the same ordered pass. This avoids a per-tick removal bitmap
+    // and a second traversal while preserving projectile order.
+    projectiles.retain_mut(|p| update_one(world, entities, states, p, dt, dt_s, out, dirty));
 }
 
 /// One projectile; false when it is to be removed (0x546b28), true to keep it (0x546b3a).
