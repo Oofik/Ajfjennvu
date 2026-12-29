@@ -1999,7 +1999,9 @@ pub fn build_frame_with_output(inputs: &RenderInputs, output: FrameCommands) -> 
         Some(Clear { color_argb: Some(clear_color), depth: Some(1.0), stencil: Some(0) }),
     );
 
-    if inputs.mode == FrameMode::GuiOnly {
+    // Android never turns a world frame into the full-screen blue GUI-only loading
+    // frame. Keep the scene passes alive even if the caller passes a stale GuiOnly state.
+    if inputs.mode == FrameMode::GuiOnly && !cfg!(target_os = "android") {
         build_gui_only(&mut b, inputs);
         return b.finish();
     }
