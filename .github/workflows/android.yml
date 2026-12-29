@@ -36,6 +36,9 @@ jobs:
         with:
           targets: aarch64-linux-android,x86_64-linux-android
 
+      - name: Test simulation and renderer
+        run: cargo test -p cw-sim -p cw-render
+
       - name: Install cargo-apk2
         run: cargo install cargo-apk2 --locked --version 1.7.0
 
