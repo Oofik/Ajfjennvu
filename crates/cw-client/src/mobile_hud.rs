@@ -43,17 +43,15 @@ fn control_layout(width: f32, height: f32) -> ControlLayout {
     let action_radius = attack_radius * 0.49;
     let attack_margin = attack_radius * 1.10;
     let attack = [
-        (w * 0.83).clamp(attack_margin, w - attack_margin),
+        (w * 0.78).clamp(attack_margin, w - attack_margin),
         (h * 0.81).clamp(attack_margin, h - attack_margin),
     ];
     // Five small actions form a shallow arc above the attack button, in order:
     // dodge (middle mouse), quick-item/potion (Q), then skill keys 1, 2 and 3.
     // A 3.25-radius arc keeps adjacent hit circles separate from one another and the attack.
-    let offsets = [
-        205.0f32, 167.0, 129.0, 91.0, 53.0,
-    ].map(|degrees| {
+    let offsets = [-150.0f32, -120.0, -90.0, -60.0, -30.0].map(|degrees| {
         let angle = degrees.to_radians();
-        [angle.cos() * 3.25, -angle.sin() * 3.25]
+        [angle.cos() * 4.0, angle.sin() * 4.0]
     });
     let action_margin = action_radius * 1.10;
     let actions = offsets.map(|[x, y]| [
@@ -428,10 +426,11 @@ mod tests {
         let layout = control_layout(1080.0, 2340.0);
         let hit = |p: [f32; 2]| touch_button_at(p[0] as f64, p[1] as f64, 1080.0, 2340.0);
         assert_eq!(hit(layout.attack), Some(TouchButton::Attack));
-        assert_eq!(hit(layout.actions[0]), Some(TouchButton::Skill1));
-        assert_eq!(hit(layout.actions[1]), Some(TouchButton::Skill2));
-        assert_eq!(hit(layout.actions[2]), Some(TouchButton::Skill3));
-        assert_eq!(hit(layout.actions[3]), Some(TouchButton::Potion));
+        assert_eq!(hit(layout.actions[0]), Some(TouchButton::Dodge));
+        assert_eq!(hit(layout.actions[1]), Some(TouchButton::Potion));
+        assert_eq!(hit(layout.actions[2]), Some(TouchButton::Skill1));
+        assert_eq!(hit(layout.actions[3]), Some(TouchButton::Skill2));
+        assert_eq!(hit(layout.actions[4]), Some(TouchButton::Skill3));
     }
 
     #[test]
