@@ -34,18 +34,16 @@ jobs:
       - name: Install cargo-apk2
         run: cargo install cargo-apk2 --locked --version 1.7.0
 
-      - name: Build compact debug-signed APK
+      - name: Build optimized release APK
         env:
-          CARGO_PROFILE_DEV_DEBUG: "0"
-          CARGO_PROFILE_DEV_STRIP: "symbols"
           RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384"
-        run: cargo apk2 build -p cw-client --lib
+        run: cargo apk2 build --release -p cw-client --lib
 
       - name: Verify native libraries and APK alignment
         run: |
           set -euo pipefail
           mkdir -p /tmp/cw-apk-check
-          unzip -q target/debug/apk/CubeWorldAlpha.apk 'lib/*/*.so' -d /tmp/cw-apk-check
+          unzip -q target/release/apk/CubeWorldAlpha.apk 'lib/*/*.so' -d /tmp/cw-apk-check
           for library in /tmp/cw-apk-check/lib/*/*.so; do
             echo "Checking $library"
             "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -lW "$library" > /tmp/cw-readelf.txt
@@ -62,15 +60,15 @@ jobs:
           PY
           done
           ZIPALIGN="$(find "$ANDROID_HOME/build-tools" -type f -name zipalign | sort -V | tail -n 1)"
-          "$ZIPALIGN" -c -P 16 -v 4 target/debug/apk/CubeWorldAlpha.apk
+          "$ZIPALIGN" -c -P 16 -v 4 target/release/apk/CubeWorldAlpha.apk
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
-          "$APKSIGNER" verify --verbose target/debug/apk/CubeWorldAlpha.apk
+          "$APKSIGNER" verify --verbose target/release/apk/CubeWorldAlpha.apk
 
       - name: Upload verified Android APK
         uses: actions/upload-artifact@v4
         with:
           name: cubeworldalpha-android-apk
-          path: target/debug/apk/CubeWorldAlpha.apk
+          path: target/release/apk/CubeWorldAlpha.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -132,7 +130,7 @@ jobs:
             cat /tmp/cw-emulator.log || true
             exit 1
           fi
-          adb -s "$DEVICE" install -r target/debug/apk/CubeWorldAlpha.apk
+          adb -s "$DEVICE" install -r target/release/apk/CubeWorldAlpha.apk
           adb -s "$DEVICE" shell am start -W -n com.oofik.cubeworldalpha/com.oofik.cubeworldalpha.CubeWorldActivity
           sleep 8
           adb -s "$DEVICE" shell dumpsys activity activities > /tmp/cw-activities.txt
