@@ -358,6 +358,23 @@ impl ParticleSystem {
         cube_model: ModelRef,
     ) -> Vec<ModelDraw> {
         let mut out = Vec::new();
+        self.draw_into(&mut out, camera, planes, max_distance, world_material, light_at, cube_model);
+        out
+    }
+
+    /// Append visible particle draws to a caller-owned vector, retaining its allocation across
+    /// frames instead of allocating a fresh draw list for each particle pass.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_into(
+        &self,
+        out: &mut Vec<ModelDraw>,
+        camera: &CameraInputs,
+        planes: &[[f32; 4]; 6],
+        max_distance: f32,
+        world_material: [f32; 4],
+        light_at: &dyn Fn([i32; 3]) -> u8,
+        cube_model: ModelRef,
+    ) {
         for p in &self.particles {
             // 0x004b7e44: sphere test, margin = size.
             if !sphere_visible(planes, camera, p.pos, p.size, max_distance) {
@@ -400,7 +417,6 @@ impl ParticleSystem {
                 mirrored: false,
             });
         }
-        out
     }
 }
 
