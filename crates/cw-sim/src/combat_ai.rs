@@ -628,14 +628,23 @@ pub fn combat_update(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
             e.0[0x58] = 0;
         }
     }
-    let me = entities[&id].clone();
+    // Read only the fields needed for the early exits. EntityData is a ~4.5 KB byte block;
+    // cloning it for every creature's combat tick was unnecessary.
+    let (rolling, drinking, hp, max_health, hostile, parent) = {
+        let me = entities.get(&id).expect("creature");
+        (i32_at(&me.0, 0x118) != 0, me.0[0x58] == 0x50 && mode_time(me) < 3000, f32_at(&me.0, 0x15c), max_hp(me), me.0[0x50], i64_at(&me.0, 0x188))
+    };
     // 0x00402fcc: rolling, or drinking for less than 3 s.
-    if i32_at(&me.0, 0x118) != 0 || (me.0[0x58] == 0x50 && mode_time(&me) < 3000) {
+    if rolling || drinking {
         return true;
     }
     let (guard, haste) = guard_haste(states, id);
     // 0x00402fec: below a quarter of max HP, drink the first potion.
-    if max_hp(&me) * 0.25f32 > f32_at(&me.0, 0x15c) && mode_time(&me) > skill_total_time(&me, guard, haste) {
+    let potion_ready = {
+        let me = entities.get(&id).expect("creature");
+        max_health * 0.25f32 > hp && mode_time(me) > skill_total_time(me, guard, haste)
+    };
+    if potion_ready {
         let st = states.entry(id).or_default();
         let mut found = None;
         'pages: for (pi, page) in st.inventory.pages.iter().enumerate() {
@@ -678,8 +687,6 @@ pub fn combat_update(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
     // 0x00403062: the target with the most threat.
     let top = max_threat(states.entry(id).or_default());
     let mut target: Option<i64> = entities.contains_key(&top).then_some(top);
-    let hostile = me.0[0x50];
-    let parent = i64_at(&me.0, 0x188);
     if hostile == 5 && let Some(owner) = entities.get(&parent) {
         // 0x00403156: a pet fights what its owner hits most.
         if owner.0[0x58] == 0x6a {
@@ -698,7 +705,7 @@ pub fn combat_update(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
     }
     if target.is_none() {
         // 0x0040329c: a hurt neutral drinks a potion of its level.
-        if max_hp(&me) * 0.5f32 > f32_at(&me.0, 0x15c) && hostile == 3 {
+        if max_health * 0.5f32 > hp && hostile == 3 {
             let e = ent(entities, id);
             set_mode(e, 0x50);
             set_mode_time(e, 0);
@@ -714,10 +721,12 @@ pub fn combat_update(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
     let calm = states.get(&id).is_some_and(|s| has_buff(s, 8));
     let engaged;
     if target.is_none() {
-        let mut found: Option<i64> = None;
-        if (hostile != 5 || parent == 0) && cs.search_ms <= 0 && !calm {
+        let found = {
+            let me = entities.get(&id).expect("creature");
+            let mut found: Option<i64> = None;
+            if (hostile != 5 || parent == 0) && cs.search_ms <= 0 && !calm {
             // 0x00403343: the nearest enemy in range and in sight.
-            let my_pos = pos_at(&me.0);
+            let my_pos = pos_at(me);
             let mut best = cs.range * cs.range;
             let axis_range = cs.range.abs();
             // Iteration remains in ascending entity-id order, preserving tie selection.
@@ -755,13 +764,13 @@ pub fn combat_update(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
                 if !(best > dsq) {
                     continue;
                 }
-                if !is_hostile(&me, o) && !(hostile == 5 && parent == 0 && feeding(o, &me)) {
+                if !is_hostile(me, o) && !(hostile == 5 && parent == 0 && feeding(o, me)) {
                     continue;
                 }
                 if !path::line_of_sight(world, my_pos, pos_at(&o.0), true, 200.0) {
                     continue;
                 }
-                if friendly_type(&me) && !feeding(o, &me) {
+                if friendly_type(me) && !feeding(o, me) {
                     continue;
                 }
                 found = Some(k);
@@ -770,8 +779,12 @@ pub fn combat_update(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
             if let Some(k) = found {
                 // 0x00403633: threat 1 and the alert.
                 states.entry(id).or_default().threat.insert(k, 1.0);
-                alert_allies(entities, states, k, id, out);
             }
+            }
+            found
+        };
+        if let Some(k) = found {
+            alert_allies(entities, states, k, id, out);
         }
         target = found;
         engaged = found.is_some() && engaged_now(&entities[&id], guard, haste);
