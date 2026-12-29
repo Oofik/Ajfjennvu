@@ -599,16 +599,19 @@ fn world_creation_valid(name: &str, seed: &str, worlds: &[WorldEntry]) -> bool {
     name.encode_utf16().count() > 1
 }
 
-/// Whether the "Please wait..." overlay should cover the current screen.
-/// Keep the screen exclusions in one place so world transitions and per-frame UI rules
-/// cannot disagree for a frame.
+/// Whether the "Please wait..." overlay should replace the world view.
+/// Menus do not depend on the background world and must remain usable while the initial
+/// title world is loading. Actual world entry hides these roots before calling start_world,
+/// so a pending switch still activates the loading frame immediately.
 pub fn should_show_wait(ui: &GameUi, game: &GameView) -> bool {
     let m = &ui.m;
-    let screen_allows_wait = !ui.visible(m.start_root)
-        && !ui.visible(m.char_select_root)
-        && !ui.visible(m.server_root)
-        && !ui.visible(m.world_select_root);
-    screen_allows_wait && (game.load_distance < 8.0 || game.world_pending)
+    let menu_open = ui.visible(m.start_root)
+        || ui.visible(m.char_create_root)
+        || ui.visible(m.char_select_root)
+        || ui.visible(m.world_create_root)
+        || ui.visible(m.server_root)
+        || ui.visible(m.world_select_root);
+    !menu_open && (game.load_distance < 8.0 || game.world_pending)
 }
 
 /// The screen rules at the start of `update` 0x00488ee0 (0x00488f.. to 0x00489ca0). Emits
@@ -786,31 +789,44 @@ mod tests {
     }
 
     #[test]
-    fn pending_world_does_not_cover_start_or_selection_screens() {
+    fn pending_world_does_not_cover_any_menu_screen() {
         let (mut ui, mut game) = setup();
         let m = ui.m.clone();
-        let protected = [m.start_root, m.char_select_root, m.server_root, m.world_select_root];
+        let menus = [
+            m.start_root,
+            m.char_create_root,
+            m.char_select_root,
+            m.world_create_root,
+            m.server_root,
+            m.world_select_root,
+        ];
         let mut out = Vec::new();
 
-        game.load_distance = 20.0;
+        game.load_distance = 0.0001;
         game.world_pending = true;
 
-        for active in protected {
-            for screen in protected {
+        for active in menus {
+            for screen in menus {
                 ui.set_visible(screen, false);
             }
             ui.set_visible(active, true);
             frame_rules(&mut ui, &mut game, &mut out);
             assert!(ui.visible(active), "active menu screen was hidden");
-            assert!(!ui.visible(m.wait), "pending world covered a menu screen");
+            assert!(!ui.visible(m.wait), "pending world covered an active menu screen");
         }
 
-        for screen in protected {
+        // Without a menu, a pending world still uses the original GUI-only loading frame.
+        for screen in menus {
             ui.set_visible(screen, false);
         }
-        ui.set_visible(m.world_create_root, true);
         frame_rules(&mut ui, &mut game, &mut out);
-        assert!(ui.visible(m.wait), "pending world should still show the loading overlay during world creation");
+        assert!(ui.visible(m.wait), "pending world did not show the loading overlay");
+
+        // Once the world is loaded, nearby unmeshed chunks still keep the loading frame up.
+        game.world_pending = false;
+        assert!(should_show_wait(&ui, &game));
+        game.load_distance = 8.0;
+        assert!(!should_show_wait(&ui, &game));
     }
 
     #[test]
