@@ -48,7 +48,7 @@ fn control_layout(width: f32, height: f32) -> ControlLayout {
     ];
     // Five small actions form a shallow arc above the attack button, in order:
     // dodge (middle mouse), quick-item/potion (Q), then skill keys 1, 2 and 3.
-    // A 3.25-radius arc keeps adjacent hit circles separate from one another and the attack.
+    // A 4-radius arc keeps adjacent hit circles separate from one another and the attack.
     let offsets = [-150.0f32, -120.0, -90.0, -60.0, -30.0].map(|degrees| {
         let angle = degrees.to_radians();
         [angle.cos() * 4.0, angle.sin() * 4.0]
@@ -459,7 +459,7 @@ mod tests {
     }
 
     #[test]
-    fn all_five_combat_hit_regions_are_separate() {
+    fn all_six_combat_hit_regions_are_separate() {
         let layout = control_layout(1080.0, 2340.0);
         let mut buttons = vec![(layout.attack, layout.attack_radius)];
         buttons.extend(layout.actions.iter().copied().map(|p| (p, layout.action_radius)));
