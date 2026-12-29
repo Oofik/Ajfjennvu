@@ -2007,7 +2007,7 @@ pub fn build_frame_with_output(inputs: &RenderInputs, output: FrameCommands) -> 
     // 0x004ac4c7..0x004ad434: the scene gatherer already culled and sorted this frame's
     // visible chunks using the previous frustum. Reuse that exact list for terrain and water
     // instead of scanning and sorting the chunk window a second time here.
-    let visible = &inputs.visible_chunks;
+    let visible: &[usize] = if inputs.white_clear { &[] } else { &inputs.visible_chunks };
 
     // 0x004ad684..0x004adb04: constants. Material, white 0, alpha 1, CULLMODE=NONE.
     let material = world_material(d, underwater);
