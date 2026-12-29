@@ -46,6 +46,25 @@ fn dot2(a: [f32; 3], b: [f32; 3]) -> f32 {
     b[1] * a[1] + b[0] * a[0]
 }
 
+/// Resolve a creature's pet reference. Zero is the no-pet sentinel, but can also be the
+/// map key of the first spawned creature in zone (0, 0), so it must never be looked up.
+fn riding_pet_info(
+    entities: &BTreeMap<i64, EntityData>,
+    current_id: i64,
+    current: &EntityData,
+    pet_id: i64,
+) -> Option<(f32, i32)> {
+    if pet_id == 0 {
+        return None;
+    }
+    let pet = if pet_id == current_id {
+        current
+    } else {
+        entities.get(&pet_id)?
+    };
+    Some((f32_at(&pet.0, 0x15c), i32_at(&pet.0, 0x54)))
+}
+
 /// `lerpRepeat` 0x0052e710: `n` times `v += (target - v) * t`.
 fn lerp_repeat(v: &mut f32, target: f32, n: i32, t: f32) {
     for _ in 0..n {
@@ -199,12 +218,7 @@ pub fn move_creature(world: &mut World, entities: &mut BTreeMap<i64, EntityData>
     // 0x0053f099..0x0053f228: the local player's mount and debug speed (client.rs). The pet
     // (`creature+0x11c8`) is looked up by `World::findEntity` 0x00405420.
     {
-        let pet_id = st.pet;
-        let pet = if pet_id == id {
-            Some((f32_at(&e.0, 0x15c), i32_at(&e.0, 0x54)))
-        } else {
-            entities.get(&pet_id).map(|o| (f32_at(&o.0, 0x15c), i32_at(&o.0, 0x54)))
-        };
+        let pet = riding_pet_info(entities, id, e, st.pet);
         crate::client::local_speed(world, e, st, id, pet, phys, flags, dt_s, &mut max_speed);
     }
     // 0x0053f230: gliding.
@@ -1161,5 +1175,34 @@ fn walk_cycle(world: &mut World, e: &EntityData, st: &mut CreatureState, phys: u
         st.riding.walk = 0.0;
         let s = sq(0.8f32 / scale[0]);
         st.riding.anim = s * dt_s + st.riding.anim;
+    }
+}
+
+
+#[cfg(test)]
+mod riding_pet_reference_tests {
+    use super::*;
+
+    #[test]
+    fn zero_pet_reference_does_not_resolve_to_spawn_zero() {
+        let mut zero = EntityData::ZERO;
+        zero.0[0x50] = 5;
+        zero.0[0x15c..0x160].copy_from_slice(&100.0f32.to_le_bytes());
+        let entities = BTreeMap::from([(0, zero)]);
+        let current = EntityData::ZERO;
+
+        assert_eq!(riding_pet_info(&entities, 5, &current, 0), None);
+    }
+
+    #[test]
+    fn nonzero_pet_reference_resolves_its_entity() {
+        let mut pet = EntityData::ZERO;
+        pet.0[0x50] = 5;
+        pet.0[0x15c..0x160].copy_from_slice(&75.0f32.to_le_bytes());
+        pet.0[0x54..0x58].copy_from_slice(&0x25i32.to_le_bytes());
+        let entities = BTreeMap::from([(9, pet)]);
+        let current = EntityData::ZERO;
+
+        assert_eq!(riding_pet_info(&entities, 5, &current, 9), Some((75.0, 0x25)));
     }
 }
