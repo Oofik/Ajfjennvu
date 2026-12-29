@@ -82,6 +82,14 @@ jobs:
           "$ZIPALIGN" -c -P 16 -v 4 target/release/apk/CubeWorldAlpha.apk
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           "$APKSIGNER" verify --verbose target/release/apk/CubeWorldAlpha.apk
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          "$AAPT" dump xmltree target/release/apk/CubeWorldAlpha.apk AndroidManifest.xml > /tmp/cw-manifest.txt
+          if ! grep -q 'android:appCategory' /tmp/cw-manifest.txt; then
+            echo "APK manifest is missing android:appCategory=game"
+            cat /tmp/cw-manifest.txt
+            exit 1
+          fi
+          grep -A1 'android:appCategory' /tmp/cw-manifest.txt
 
       - name: Upload verified Android APK
         uses: actions/upload-artifact@v4
