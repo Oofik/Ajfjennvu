@@ -302,6 +302,7 @@ struct Stream {
     capacity: u64,
     usage: wgpu::BufferUsages,
     label: &'static str,
+    padding: Vec<u8>,
 }
 
 impl Stream {
@@ -313,7 +314,7 @@ impl Stream {
             usage: usage | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        Stream { buffer, capacity, usage, label }
+        Stream { buffer, capacity, usage, label, padding: Vec::new() }
     }
 
     /// Upload `data`; returns whether the buffer was recreated (bind groups must follow).
@@ -338,9 +339,10 @@ impl Stream {
             if data.len() as u64 == need {
                 queue.write_buffer(&self.buffer, 0, data);
             } else {
-                let mut padded = data.to_vec();
-                padded.resize(need as usize, 0);
-                queue.write_buffer(&self.buffer, 0, &padded);
+                self.padding.clear();
+                self.padding.extend_from_slice(data);
+                self.padding.resize(need as usize, 0);
+                queue.write_buffer(&self.buffer, 0, &self.padding);
             }
         }
         grown
@@ -631,6 +633,16 @@ pub struct Executor {
     world_stream: Stream,
     fixed_stream: Stream,
     quad_stream: Stream,
+    /// CPU-side frame scratch. These vectors are cleared and reused instead of reallocating
+    /// command/vertex storage every present.
+    scratch_ring_data: Vec<u8>,
+    scratch_world_verts: Vec<crate::mesh::WorldVertex>,
+    scratch_fixed_verts: Vec<FixedGpuVertex>,
+    scratch_quad_verts: Vec<GuiVertex>,
+    scratch_ops: Vec<Op>,
+    scratch_fixed_groups: HashMap<(Option<TextureRef>, SamplerState), wgpu::BindGroup>,
+    scratch_gui_groups: HashMap<(Option<TextureRef>, Option<u32>, Option<TextureRef>), wgpu::BindGroup>,
+    scratch_screen_groups: HashMap<(u32, bool), wgpu::BindGroup>,
     /// Scale of the Android 3D scene; 1.0 leaves rendering unchanged.
     render_scale: f32,
     /// The times of the last [`Executor::render`].
@@ -725,6 +737,14 @@ impl Executor {
             world_stream: Stream::new(device, "immediate world vertices", wgpu::BufferUsages::VERTEX),
             fixed_stream: Stream::new(device, "immediate fixed vertices", wgpu::BufferUsages::VERTEX),
             quad_stream: Stream::new(device, "surface quads", wgpu::BufferUsages::VERTEX),
+            scratch_ring_data: Vec::new(),
+            scratch_world_verts: Vec::new(),
+            scratch_fixed_verts: Vec::new(),
+            scratch_quad_verts: Vec::new(),
+            scratch_ops: Vec::new(),
+            scratch_fixed_groups: HashMap::new(),
+            scratch_gui_groups: HashMap::new(),
+            scratch_screen_groups: HashMap::new(),
             render_scale: 1.0,
             timings: FrameTimings::default(),
         }
@@ -935,11 +955,17 @@ impl Executor {
         res: &mut Resources,
     ) -> FrameStats {
         let mut stats = FrameStats::default();
-        let mut ring = Ring { data: Vec::new(), align: self.align as usize };
-        let mut world_verts: Vec<crate::mesh::WorldVertex> = Vec::new();
-        let mut fixed_verts: Vec<FixedGpuVertex> = Vec::new();
-        let mut quad_verts: Vec<GuiVertex> = Vec::new();
-        let mut ops: Vec<Op> = Vec::new();
+        let mut ring_data = std::mem::take(&mut self.scratch_ring_data);
+        ring_data.clear();
+        let mut ring = Ring { data: ring_data, align: self.align as usize };
+        let mut world_verts = std::mem::take(&mut self.scratch_world_verts);
+        world_verts.clear();
+        let mut fixed_verts = std::mem::take(&mut self.scratch_fixed_verts);
+        fixed_verts.clear();
+        let mut quad_verts = std::mem::take(&mut self.scratch_quad_verts);
+        quad_verts.clear();
+        let mut ops = std::mem::take(&mut self.scratch_ops);
+        ops.clear();
 
         // ---- 1. prepare --------------------------------------------------------------
         self.ensure_ms_pipelines(device, target.samples);
@@ -1100,7 +1126,12 @@ impl Executor {
         let groups = self.ring_groups.as_ref().expect("created above");
         let mut pass: Option<wgpu::RenderPass<'static>> = None;
         let mut current: Option<Target> = None;
-        let mut fixed_groups: HashMap<(Option<TextureRef>, SamplerState), wgpu::BindGroup> = HashMap::new();
+        let mut fixed_groups = std::mem::take(&mut self.scratch_fixed_groups);
+        fixed_groups.clear();
+        let mut gui_groups = std::mem::take(&mut self.scratch_gui_groups);
+        gui_groups.clear();
+        let mut screen_groups = std::mem::take(&mut self.scratch_screen_groups);
+        screen_groups.clear();
         for op in &ops {
             match op {
                 Op::Begin { target: t, color, depth, stencil } => {
@@ -1235,8 +1266,6 @@ impl Executor {
                         stats.skipped += 1;
                         continue;
                     }
-                    // Performance note for a future optimiser: one texture bind group per GUI
-                    // draw; a cache keyed by (mask, texture) would save the creations.
                     let slot = |t: &Option<TextureRef>| match t.and_then(|id| res.textures.get(&id)) {
                         Some(e) => (&e.texture.view, &e.sampler),
                         None => (&self.samplers.dummy_texture, &self.samplers.linear_clamp),
@@ -1260,15 +1289,20 @@ impl Executor {
                         None => slot(mask),
                     };
                     let (tv, ts) = slot(texture);
-                    let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                        label: Some("gui textures"),
-                        layout: &self.pipelines.layouts.gui_textures,
-                        entries: &[
-                            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(mv) },
-                            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(ms) },
-                            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(tv) },
-                            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(ts) },
-                        ],
+                    // GUI draws commonly reuse the same mask/texture pair for many widgets.
+                    // Cache one bind group per resource combination for this frame.
+                    let cache_key = (*mask, *mask_surface, *texture);
+                    let bg = gui_groups.entry(cache_key).or_insert_with(|| {
+                        device.create_bind_group(&wgpu::BindGroupDescriptor {
+                            label: Some("gui textures"),
+                            layout: &self.pipelines.layouts.gui_textures,
+                            entries: &[
+                                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(mv) },
+                                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(ms) },
+                                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(tv) },
+                                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(ts) },
+                            ],
+                        })
                     });
                     let kind = if *subtract { PipelineKind::GuiSubtract } else { PipelineKind::Gui };
                     p.set_pipeline(self.gui_pipelines(samples_of(current)).get(kind));
@@ -1291,13 +1325,15 @@ impl Executor {
                         continue;
                     }
                     let sampler = if *point { &self.samplers.point_clamp } else { &self.samplers.linear_clamp };
-                    let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                        label: Some("screen texture"),
-                        layout: &self.pipelines.layouts.screen_texture,
-                        entries: &[
-                            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&src.color_view) },
-                            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
-                        ],
+                    let bg = screen_groups.entry((*source, *point)).or_insert_with(|| {
+                        device.create_bind_group(&wgpu::BindGroupDescriptor {
+                            label: Some("screen texture"),
+                            layout: &self.pipelines.layouts.screen_texture,
+                            entries: &[
+                                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&src.color_view) },
+                                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
+                            ],
+                        })
                     });
                     p.set_pipeline(self.gui_pipelines(samples_of(current)).get(*kind));
                     p.set_bind_group(0, &groups.screen, &[*vs, *ps]);
@@ -1311,6 +1347,15 @@ impl Executor {
         }
         drop(pass);
         stats.pipelines = self.cache.len() as u32;
+        // Keep allocations and per-frame bind-group cache capacity for the next present.
+        self.scratch_ring_data = ring.data;
+        self.scratch_world_verts = world_verts;
+        self.scratch_fixed_verts = fixed_verts;
+        self.scratch_quad_verts = quad_verts;
+        self.scratch_ops = ops;
+        self.scratch_fixed_groups = fixed_groups;
+        self.scratch_gui_groups = gui_groups;
+        self.scratch_screen_groups = screen_groups;
         stats
     }
 
