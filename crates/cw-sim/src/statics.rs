@@ -467,7 +467,7 @@ pub fn player_pets(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, 
     }
     for pid in player_ids(entities) {
         let Some(p) = entities.get(&pid) else { continue };
-        let item: Vec<u8> = p.0[PET_SLOT..PET_SLOT + 0x118].to_vec();
+        let item: [u8; 0x118] = p.0[PET_SLOT..PET_SLOT + 0x118].try_into().expect("pet item record");
         let skill0 = i32_at(&p.0, 0x1128);
         let flags = u16_at(&p.0, 0x114);
         if item[0] != 0x13 {
