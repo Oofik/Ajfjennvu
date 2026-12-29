@@ -250,6 +250,20 @@ pub const CHARACTER_SAVE_MS: i32 = 60_000;
 // ---------------------------------------------------------------------------------------------
 // The controller.
 
+/// Android must not use the nearest-unmeshed-chunk distance as its entire visible range.
+/// That tracker can be near zero while the first nearby chunks are still compiling, which
+/// fogs every terrain vertex into the sky colour even after the wait overlay is dismissed.
+/// Keep at least three chunk widths visible while the mesh worker catches up.
+const MOBILE_MIN_RENDER_FOG_DISTANCE: f32 = 96.0;
+
+fn render_fog_distance(fog_distance: f32, view_distance: f32, mobile: bool) -> f32 {
+    if !mobile {
+        return fog_distance;
+    }
+    let minimum = MOBILE_MIN_RENDER_FOG_DISTANCE;
+    fog_distance.max(minimum).min(view_distance.max(minimum))
+}
+
 /// `cube::GameController`.
 pub struct Controller {
     // --- cube::Controller base (0x0043b4c0) ---
@@ -2484,7 +2498,7 @@ impl Controller {
         self.scene.camera.sky_view = to_d3d(&cam.view.0);
         self.scene.camera.pitch = cam.rot[0];
         self.scene.camera.yaw = cam.rot[2];
-        self.scene.camera.fog_distance = self.fog_distance;
+        self.scene.camera.fog_distance = render_fog_distance(self.fog_distance, self.view_distance, cfg!(target_os = "android"));
         self.scene.screen = self.screen;
         self.scene.view_distance = self.view_distance;
         self.scene.clock_ms = self.world_ms;
@@ -3162,6 +3176,14 @@ type _Doc = Mutex<()>;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn android_render_distance_does_not_collapse_while_chunks_stream() {
+        assert_eq!(render_fog_distance(0.0001, 640.0, true), MOBILE_MIN_RENDER_FOG_DISTANCE);
+        assert_eq!(render_fog_distance(180.0, 640.0, true), 180.0);
+        assert_eq!(render_fog_distance(20.0, 640.0, false), 20.0);
+        assert_eq!(render_fog_distance(900.0, 640.0, true), 640.0);
+    }
 
     #[test]
     fn matrices_round_trip() {
