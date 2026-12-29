@@ -102,7 +102,7 @@ pub fn zone_items(ctx: &SceneCtx, zone: (i32, i32), z: &Zone, objects: &mut Vec<
         // 0x004b2be1..0x004b2c1b.
         objects.push(ModelDraw { origin: 0x004b_2c1b, model: model.handle, world, material, alpha: 1.0, double_sided: false, shininess: item_shininess(&it.item), set_white: None, mirrored: false });
         // 0x004b2c4b.
-        objects.extend(item_spirits(ctx, &it.item, &world, material));
+        item_spirits_into(ctx, &it.item, &world, material, objects);
     }
 }
 
@@ -234,8 +234,13 @@ fn pre_rotate_y(m: &mut D3dMatrix, degrees: f32) {
 /// The shininess is `setShininess(0x004c7be0(item))` before, 0 after ([`item_shininess`]).
 fn item_spirits(ctx: &SceneCtx, item: &Item, world: &D3dMatrix, material: [f32; 4]) -> Vec<ModelDraw> {
     let mut out = Vec::new();
+    item_spirits_into(ctx, item, world, material, &mut out);
+    out
+}
+
+fn item_spirits_into(ctx: &SceneCtx, item: &Item, world: &D3dMatrix, material: [f32; 4], out: &mut Vec<ModelDraw>) {
     if item.item_type == 0 {
-        return out;
+        return;
     }
     let count = item.num_spirits as i32;
     let mut i = 0i32;
@@ -257,7 +262,6 @@ fn item_spirits(ctx: &SceneCtx, item: &Item, world: &D3dMatrix, material: [f32; 
         });
         i += 1;
     }
-    out
 }
 
 // ---------------------------------------------------------------------------------------
