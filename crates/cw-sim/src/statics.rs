@@ -735,7 +735,7 @@ fn explode(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: 
 /// been released. Copying these scalar fields avoids cloning the static's full inventory.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StaticEffectInfo {
-    pub kind: u8,
+    pub kind: u32,
     pub b30: u8,
     pub f34: u32,
     pub position: [i64; 3],
