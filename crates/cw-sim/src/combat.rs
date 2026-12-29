@@ -764,8 +764,10 @@ fn death(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &m
             }
             cs.threat.retain(|k, _| *k != tid && *k != pet);
         }
-        let c = entities[&id].clone();
-        if t.0[0x50] == 1 && c.0[0x50] == 0 && tstate.threat.contains_key(&id) {
+        // Only the killer's class and player flag are needed here. Avoid copying its
+        // full ~4.5 KB EntityData record for every entity during a death cleanup.
+        let Some((is_player, class)) = entities.get(&id).map(|c| (c.0[0x50] == 0, c.0[0x130])) else { continue };
+        if t.0[0x50] == 1 && is_player && tstate.threat.contains_key(&id) {
             let mut k = [0u8; 0x18];
             w64(&mut k, 0, id);
             w64(&mut k, 8, tid);
@@ -784,7 +786,7 @@ fn death(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &m
                 if world.local_player == Some(id) {
                     states.entry(id).or_default().inventory.add_item(reward, -1);
                 }
-                let class = i32::from(c.0[0x130]);
+                let class = i32::from(class);
                 let item = if world.rng.rand() % 2 == 0 { random_item_528bf0(&mut world.rng, mission_level as i16, mission_b40, class) } else { random_item_52c4e0(&mut world.rng, mission_level as i16, mission_b40, class) };
                 out.pickups.push(pickup_record(id, &item));
                 // 0x004cfadc: the same for the item.
