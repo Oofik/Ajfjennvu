@@ -146,7 +146,15 @@ fn add(this: [f32; 3], other: [f32; 3]) -> [f32; 3] {
 /// `0x004bb080..0x004bbb1a` with the placeholder [`HudExtra`]. The caller runs it only when
 /// `GC+0x800884` (the HUD) is visible (`ScenePieces::hud_visible`); the check is repeated.
 pub fn hud_models(ctx: &SceneCtx) -> Vec<HudModel> {
-    hud_models_with(ctx, &HudExtra::placeholder(ctx))
+    let mut out = Vec::new();
+    hud_models_into(ctx, &mut out);
+    out
+}
+
+/// Generate the placeholder HUD model list into caller-owned storage.
+pub fn hud_models_into(ctx: &SceneCtx, out: &mut Vec<HudModel>) {
+    let extra = HudExtra::placeholder(ctx);
+    hud_models_with_into(ctx, &extra, out);
 }
 
 /// `0x004bb080..0x004bbb1a`: the HUD models in draw order.
