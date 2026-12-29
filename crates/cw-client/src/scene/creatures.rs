@@ -162,6 +162,14 @@ pub struct PassEffects {
 }
 
 impl PassEffects {
+    /// Clear frame results while preserving the map and vector allocations.
+    pub fn clear(&mut self) {
+        self.flash_lights.clear();
+        self.explode_cleared.clear();
+        self.posed.clear();
+        self.body_materials.clear();
+    }
+
     /// The pass's writes to the `creature+0x1d10` bytes: every creature of the list cleared
     /// (0x004b411d, 0x004b4129), then set again by its pose draw (0x0041293b). Per creature the
     /// clear comes first in the original, so applying all clears before all sets is the same.
