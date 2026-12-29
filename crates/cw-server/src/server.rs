@@ -292,7 +292,8 @@ pub fn world_tick(server: &Server, world: &mut World, entities: &mut BTreeMap<i6
     let mut rng = server.tick_rng.lock().unwrap();
     std::mem::swap(&mut world.rng, &mut rng);
     let mut scratch = server.tick_scratch.lock().unwrap();
-    let mut ctx = TickCtx { clock: &mut clock, projectiles: &mut projectiles, entity_ids: &mut scratch.entity_ids, live_buffs: &mut scratch.live_buffs, verbose: server.verbose, log_regions: true, deferred_saves: None };
+    let TickScratch { entity_ids, live_buffs } = &mut *scratch;
+    let mut ctx = TickCtx { clock: &mut clock, projectiles: &mut projectiles, entity_ids, live_buffs, verbose: server.verbose, log_regions: true, deferred_saves: None };
     world_tick_with(&mut ctx, world, entities, states, dt, interacts, hits, passives, missions, out, &mut |_, _, _, _| {});
     std::mem::swap(&mut world.rng, &mut rng);
 }
