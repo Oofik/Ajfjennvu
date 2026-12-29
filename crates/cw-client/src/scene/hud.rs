@@ -184,7 +184,7 @@ pub fn hud_models_with_into(ctx: &SceneCtx, x: &HudExtra, out: &mut Vec<HudModel
         // 0x004bb32f..0x004bb3e5: white, head, rotation (-120, 0, 20) + wobble, scale 0.0035.
         let rot = add([-120.0, 0.0, 20.0], w);
         hud_call(
-            &mut out,
+            out,
             0x004b_b3e5,
             [50.0, 60.0],
             rot,
@@ -196,7 +196,7 @@ pub fn hud_models_with_into(ctx: &SceneCtx, x: &HudExtra, out: &mut Vec<HudModel
         // 0x004bb3ea..0x004bb4f2: hair colour, hair.
         let rot = add([-120.0, 0.0, 20.0], w);
         hud_call(
-            &mut out,
+            out,
             0x004b_b4f2,
             [50.0, 60.0],
             rot,
@@ -218,7 +218,7 @@ pub fn hud_models_with_into(ctx: &SceneCtx, x: &HudExtra, out: &mut Vec<HudModel
             };
             if let Some(i) = index {
                 let rot = add([-140.0, 0.0, 20.0], w);
-                hud_call(&mut out, 0x004b_b610, [50.0, 210.0], rot, 0.0035, m.model(i as i32), 0.0, WHITE);
+                hud_call(out, 0x004b_b610, [50.0, 210.0], rot, 0.0035, m.model(i as i32), 0.0, WHITE);
             }
         }
     }
@@ -243,7 +243,7 @@ pub fn hud_models_with_into(ctx: &SceneCtx, x: &HudExtra, out: &mut Vec<HudModel
         let rot = add([-120.0, 0.0, 20.0], w);
         // 0x004bb84d..0x004bb90c: white, head, scale 0.0025, at (x, 45).
         hud_call(
-            &mut out,
+            out,
             0x004b_b90c,
             [sx as f32, 45.0],
             rot,
@@ -255,7 +255,7 @@ pub fn hud_models_with_into(ctx: &SceneCtx, x: &HudExtra, out: &mut Vec<HudModel
         // 0x004bb911..0x004bba1e: hair colour, hair.
         let rot = add([-120.0, 0.0, 20.0], w);
         hud_call(
-            &mut out,
+            out,
             0x004b_ba1e,
             [sx as f32, 45.0],
             rot,
