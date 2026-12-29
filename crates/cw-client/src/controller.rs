@@ -1607,7 +1607,7 @@ impl Controller {
         // The world tick and everything under lock A.
         let sounds = self.simulate(dt);
         let _send = profile::scope(Phase::Send);
-        for s in &pieces.sound_cues {
+        for s in sounds {
             let l = self.listener();
             // 0x00495630..: the camera shakes on sounds 0x51 and 0x52 (`audio::play_record`).
             if self.audio.play_record(&l, &s) {
@@ -2739,7 +2739,7 @@ impl Controller {
             self.player.projection = player::Mat4(from_d3d(&p));
         }
         // The ambient sounds of the gather, played as `playSound` 0x00484350.
-        for s in sounds {
+        for s in &pieces.sound_cues {
             let l = self.listener();
             self.audio.play_sound(&l, s.id, s.pos, s.volume, s.pitch);
         }
