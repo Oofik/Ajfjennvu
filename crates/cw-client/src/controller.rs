@@ -2999,10 +2999,12 @@ fn map_creatures(entities: &BTreeMap<i64, EntityData>, states: &BTreeMap<i64, Cr
         .iter()
         .map(|(id, e)| {
             let st = states.get(id);
+            let position = scene::entity_pos(e);
+            let render_position = st.map_or(position, |s| s.riding.render_pos);
             let u16_at = |o: usize| u16::from_le_bytes([e.0[o], e.0[o + 1]]);
             cw_render::map::MapCreature {
-                position: scene::entity_pos(e),
-                render_position: st.map_or(scene::entity_pos(e), |s| s.riding.render_pos),
+                position,
+                render_position,
                 yaw: st.map_or(0.0, |s| s.riding.render_rot[2]),
                 hostility: e.0[0x50],
                 flags: u32::from(u16_at(0x6e)),
