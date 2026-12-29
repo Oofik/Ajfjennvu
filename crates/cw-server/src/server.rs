@@ -396,9 +396,14 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
     ctx.player_positions.clear();
     ctx.player_positions.extend(entities.values().filter(|e| e.0[0x50] == 0).map(|e| [i64_at(&e.0, 0), i64_at(&e.0, 8), i64_at(&e.0, 16)]));
     cw_sim::interact::statics_pass_with_scratch(world, entities, states, ctx.active_zones, ctx.player_positions, dt, play_ms, out, &mut dirty, ctx.verbose, ctx.entity_ids);
+    // Despawn snapshots players at its own position in the original tick, after statics may
+    // have moved seated players. Refresh the same retained buffer rather than using the earlier
+    // statics-pass snapshot or world.players (the tick-start position cache).
+    ctx.player_positions.clear();
+    ctx.player_positions.extend(entities.values().filter(|e| e.0[0x50] == 0).map(|e| [i64_at(&e.0, 0), i64_at(&e.0, 8), i64_at(&e.0, 16)]));
     // 0x00533b5c..0x00535702: spawn schedules and countdowns, the despawn, the players' pets,
     // orphaned pets and the dead creatures (`cw_sim::statics`).
-    cw_sim::statics::creature_pass_with_target_scratch(world, entities, states, ctx.active_zones, dt, out, &mut dirty, ctx.verbose, ctx.entity_ids, ctx.gone_ids, ctx.target_ids);
+    cw_sim::statics::creature_pass_with_target_scratch(world, entities, states, ctx.active_zones, ctx.player_positions, dt, out, &mut dirty, ctx.verbose, ctx.entity_ids, ctx.gone_ids, ctx.target_ids);
     // 0x00535708: the spawns are the server's.
     if world.has_name && !world.is_client {
         for &(zx, zy) in ctx.active_zones.iter() {
