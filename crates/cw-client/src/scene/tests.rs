@@ -63,7 +63,12 @@ fn one_chunk(props: Vec<Prop>) -> SceneState {
         aabb_max: [32 * B, 32 * B, 32 * B],
         center: [16 * B, 16 * B, 16 * B],
         distance_key: 1.0e9,
-        props,
+        build: Some(Arc::new(ChunkBuild {
+            cx: 0,
+            cy: 0,
+            props,
+            ..ChunkBuild::default()
+        })),
     }];
     gc
 }
@@ -91,11 +96,12 @@ fn light_gather_torch_prop_and_light_buff() {
     let mut rng = MsvcRand::new(3);
     let mut sounds = Vec::new();
     let d = daylight(gc.time_of_day_ms);
-    let (emitters, per_chunk) = chunk_walk(&mut gc, d, 16, &mut rng, &mut sounds);
+    let emitters = chunk_walk(&mut gc, d, 16, &mut rng, &mut sounds);
     // The walk refreshed the key of the visible chunk: centre (16,16,16), camera (16,16,20).
     assert_eq!(gc.chunks[0].distance_key, 16.0);
-    assert_eq!(per_chunk[0].len(), 1);
-    assert!(per_chunk[0][0].emits_light);
+    let chunk_props = &gc.chunks[0].build.as_ref().unwrap().props;
+    assert_eq!(chunk_props.len(), 1);
+    assert_ne!(chunk_props[0].flags & 1, 0);
     // The torch: n = 33, radius cos(1234·0.01 + 33)·0.5 + 15, its colour, not dimmed (kind 0x10).
     assert_eq!(emitters.len(), 1);
     let expected_r = (cw_math::cos(((1234.0f32) * 0.01 + 33.0) as f64) as f32) * 0.5 + 15.0;
