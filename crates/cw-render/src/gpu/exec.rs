@@ -117,6 +117,28 @@ fn registers(m: &D3dMatrix) -> [[f32; 4]; 4] {
 
 /// Expand a primitive to a triangle list (wgpu has no fans; strips are expanded too so every
 /// immediate draw shares one pipeline topology). Strips alternate the winding back.
+/// Visit triangle-list vertex indices directly, avoiding a temporary index Vec per immediate draw.
+#[inline]
+fn for_each_triangle_index(topology: Topology, n: usize, mut emit: impl FnMut(usize)) {
+    if n < 3 {
+        return;
+    }
+    match topology {
+        Topology::TriangleList => {
+            for i in 0..n - n % 3 { emit(i); }
+        }
+        Topology::TriangleFan => {
+            for i in 1..n - 1 { emit(0); emit(i); emit(i + 1); }
+        }
+        Topology::TriangleStrip => {
+            for i in 0..n - 2 {
+                if i % 2 == 0 { emit(i); emit(i + 1); emit(i + 2); }
+                else { emit(i + 1); emit(i); emit(i + 2); }
+            }
+        }
+    }
+}
+
 pub fn triangle_list_indices(topology: Topology, n: usize) -> Vec<usize> {
     let mut out = Vec::new();
     if n < 3 {
@@ -1040,9 +1062,9 @@ impl Executor {
                         let textured = texture.is_some() && matches!(draw.state.program, Program::FixedFunction { fvf } if fvf & 0x100 != 0);
                         let off = ring.push(&FixedConstants { wvp: registers(&wvp), flags: [f32::from(u8::from(textured)), 0.0, 0.0, 0.0] });
                         let first = fixed_verts.len() as u32;
-                        for i in triangle_list_indices(*topology, vertices.len()) {
+                        for_each_triangle_index(*topology, vertices.len(), |i| {
                             fixed_verts.push(FixedGpuVertex::from(&vertices[i]));
-                        }
+                        });
                         let count = fixed_verts.len() as u32 - first;
                         ops.push(Op::Fixed {
                             key,
@@ -1071,10 +1093,10 @@ impl Executor {
                             Geometry::Model { model } => WorldGeom::Model(*model),
                             Geometry::WorldImmediate { topology, vertices } => {
                                 let first = world_verts.len() as u32;
-                                for i in triangle_list_indices(*topology, vertices.len()) {
+                                for_each_triangle_index(*topology, vertices.len(), |i| {
                                     let v = &vertices[i];
                                     world_verts.push(crate::mesh::WorldVertex { pos: v.position, color: v.color_argb });
-                                }
+                                });
                                 WorldGeom::Immediate { first, count: world_verts.len() as u32 - first }
                             }
                             _ => unreachable!("handled above"),
