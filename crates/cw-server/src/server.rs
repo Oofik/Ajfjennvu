@@ -395,7 +395,7 @@ pub fn world_tick_with(ctx: &mut TickCtx<'_>, world: &mut World, entities: &mut 
     cw_sim::interact::statics_pass_with_scratch(world, entities, states, ctx.active_zones, ctx.player_positions, dt, play_ms, out, &mut dirty, ctx.verbose, ctx.entity_ids);
     // 0x00533b5c..0x00535702: spawn schedules and countdowns, the despawn, the players' pets,
     // orphaned pets and the dead creatures (`cw_sim::statics`).
-    cw_sim::statics::creature_pass_with_scratch(world, entities, states, ctx.active_zones, dt, out, &mut dirty, ctx.verbose, ctx.entity_ids, ctx.gone_ids, ctx.target_ids);
+    cw_sim::statics::creature_pass_with_target_scratch(world, entities, states, ctx.active_zones, dt, out, &mut dirty, ctx.verbose, ctx.entity_ids, ctx.gone_ids, ctx.target_ids);
     // 0x00535708: the spawns are the server's.
     if world.has_name && !world.is_client {
         for &(zx, zy) in ctx.active_zones.iter() {
