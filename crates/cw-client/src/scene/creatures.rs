@@ -326,13 +326,13 @@ pub fn creature_list_into(ctx: &SceneCtx, distances: &mut Vec<(i64, f32)>, order
         return;
     }
     let cam = ctx.gc.camera.position;
-    distances.reserve(ctx.entities.len().saturating_sub(distances.capacity()));
+    distances.reserve(ctx.entities.len());
     for (&id, e) in ctx.entities {
         let d = length_sq(float_from_fixed(sub3(render_pos(ctx, id, e), cam)));
         distances.push((id, d));
     }
     cw_math::sort::msvc_sort(distances, |a, b| a.1 > b.1);
-    order.reserve(distances.len().saturating_sub(order.capacity()));
+    order.reserve(distances.len());
     order.extend(distances.iter().map(|(id, _)| *id));
 }
 
