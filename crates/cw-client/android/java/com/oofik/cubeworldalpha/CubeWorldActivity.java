@@ -45,6 +45,7 @@ public final class CubeWorldActivity extends NativeActivity {
         }
         importBasePath = appDataDir.getAbsolutePath();
 
+        recoverInterruptedImport(appDataDir);
         File gameDir = new File(appDataDir, "game");
         if (findGameRoot(gameDir, 0) == null) {
             android.util.Log.i("CubeWorldAlpha", "Game files missing at " + gameDir
@@ -75,6 +76,61 @@ public final class CubeWorldActivity extends NativeActivity {
         pickerLaunchRequested = true;
         android.util.Log.i("CubeWorldAlpha", "Launching first-run picker after resume; gameDir=" + gameDir);
         launchGameZipPicker(importBasePath);
+    }
+
+    // Complete or roll back an import if Android terminated the process during the
+    // directory swap. All four directories live under app-private storage, so renameTo()
+    // stays on one filesystem and does not copy the multi-megabyte game archive.
+    private void recoverInterruptedImport(File baseDir) {
+        File target = new File(baseDir, "game");
+        File ready = new File(baseDir, ".game-ready");
+        File backup = new File(baseDir, ".game-previous");
+        boolean targetValid = findGameRoot(target, 0) != null;
+        boolean readyValid = findGameRoot(ready, 0) != null;
+        boolean backupValid = findGameRoot(backup, 0) != null;
+
+        // A validated .game-ready means extraction completed. Finish installing it, even
+        // when the process stopped after preserving the old target as .game-previous.
+        if (readyValid) {
+            File displaced = new File(baseDir, ".game-recovery-current");
+            deleteRecursively(displaced);
+            boolean hadTarget = target.exists();
+            if (hadTarget && !target.renameTo(displaced)) {
+                android.util.Log.w("CubeWorldAlpha", "Cannot move the current game folder aside for import recovery");
+                return;
+            }
+            if (!ready.renameTo(target)) {
+                android.util.Log.w("CubeWorldAlpha", "Cannot finish restoring the prepared game folder");
+                if (hadTarget && !displaced.renameTo(target)) {
+                    android.util.Log.e("CubeWorldAlpha", "Could not restore the previous game folder after recovery failed");
+                }
+                return;
+            }
+            deleteRecursively(displaced);
+            deleteRecursively(backup);
+            android.util.Log.i("CubeWorldAlpha", "Recovered a completed game-data import");
+            return;
+        }
+
+        // If the previous target was moved aside but no valid prepared folder remains,
+        // restore the last known-good game instead of showing the ZIP picker again.
+        if (!targetValid && backupValid) {
+            deleteRecursively(target);
+            if (backup.renameTo(target)) {
+                android.util.Log.i("CubeWorldAlpha", "Restored the previous game-data folder after an interrupted import");
+            } else {
+                android.util.Log.e("CubeWorldAlpha", "Could not restore the previous game-data folder");
+            }
+            return;
+        }
+
+        // A valid target is already committed. Any leftover backup or invalid staging
+        // directory is stale and can be removed safely.
+        if (targetValid) {
+            deleteRecursively(backup);
+            deleteRecursively(ready);
+            deleteRecursively(new File(baseDir, ".game-recovery-current"));
+        }
     }
 
     // Open Android's system file picker without a MIME filter because some providers
