@@ -1620,7 +1620,14 @@ mod tests {
             range: (0, 0),
             target: RenderTarget::Backbuffer,
             clear: None,
-            state: PipelineState::default(),
+            state: PipelineState {
+                program: Program::WORLD,
+                depth: DepthState { test: true, write: true, func: CompareFunc::LessEqual },
+                blend: BlendState::ALPHA,
+                cull: Cull::None,
+                color_write: 0xf,
+                sampler0: SamplerState::DEFAULT,
+            },
             draws: Vec::new(),
         };
 
