@@ -251,7 +251,7 @@ mod tests {
         pet.0[0x50] = 5;
         entities.insert(-1, pet);
 
-        let mut states = BTreeMap::new();
+        let mut states: BTreeMap<i64, CreatureState> = BTreeMap::new();
         states.entry(0).or_default().riding.ride_stamina = 0.25;
         refill_owner_stamina(&entities, &mut states, -1, 1.0);
 
