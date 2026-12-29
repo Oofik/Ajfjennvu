@@ -740,8 +740,19 @@ pub struct FrameCommands {
     pub projection: Option<D3dMatrix>,
 }
 
-impl FrameCommands {
-    /// The kinds of the passes, in order.
+impl Default for FrameCommands {
+    fn default() -> Self {
+        Self {
+            passes: Vec::new(),
+            uniforms: Vec::new(),
+            light_sets: vec![LightSet::default()],
+            frustum_planes: None,
+            projection: None,
+        }
+    }
+}
+
+impl FrameCommands {    /// The kinds of the passes, in order.
     pub fn pass_kinds(&self) -> Vec<PassKind> {
         self.passes.iter().map(|p| p.kind).collect()
     }
