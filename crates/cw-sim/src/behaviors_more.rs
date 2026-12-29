@@ -511,7 +511,6 @@ pub fn random_interaction_update(world: &mut World, entities: &mut BTreeMap<i64,
                 path::clear_path(path, states.entry(id).or_default());
                 states.entry(id).or_default().clear_path();
                 this.target = [-1, -1, 0];
-        path.target_static = (-1, -1, 0);
                 path.target_static = (-1, -1, 0);
                 e.0[0x58] = 0;
                 set_accel(e, [0.0, 0.0, 1.0]);
@@ -621,16 +620,36 @@ pub fn random_interaction_update(world: &mut World, entities: &mut BTreeMap<i64,
                     found = true;
                     path.start = add3(pos, start_off);
                     path.goal = [s.x, s.y, s.z];
-                    // 0x0041c4e0: up out of solid blocks, then down onto the ground (unbounded).
+                    // 0x0041c4e0: settle the interaction point above solid ground. The
+                    // original loop is unbounded; malformed or unloaded terrain can otherwise
+                    // make a creature scan forever (or wrap the fixed-point z coordinate).
+                    // Normal terrain is reached well inside this generous 256-block safety cap.
+                    const MAX_GROUND_PROBE_BLOCKS: usize = 256;
+                    let mut steps = 0usize;
                     while solid(block_fix(world, path.goal)) {
-                        path.goal[2] = path.goal[2].wrapping_add(0x10000);
+                        if steps >= MAX_GROUND_PROBE_BLOCKS {
+                            return fail(path, states, this);
+                        }
+                        let Some(next_z) = path.goal[2].checked_add(0x10000) else {
+                            return fail(path, states, this);
+                        };
+                        path.goal[2] = next_z;
+                        steps += 1;
                     }
+                    steps = 0;
                     loop {
-                        let below = [path.goal[0], path.goal[1], path.goal[2].wrapping_sub(0x10000)];
+                        let Some(below_z) = path.goal[2].checked_sub(0x10000) else {
+                            return fail(path, states, this);
+                        };
+                        let below = [path.goal[0], path.goal[1], below_z];
                         if solid(block_fix(world, below)) {
                             break;
                         }
-                        path.goal[2] = path.goal[2].wrapping_sub(0x10000);
+                        if steps >= MAX_GROUND_PROBE_BLOCKS {
+                            return fail(path, states, this);
+                        }
+                        path.goal[2] = below_z;
+                        steps += 1;
                     }
                     this.target = key;
                     path.target_static = (key[0], key[1], key[2]);
@@ -698,9 +717,15 @@ pub struct CompanionBehavior {
 /// radius 2), the search continues and true.
 pub fn companion_update(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, path: &mut path::PathState, id: i64, elapsed: i32, this: &mut CompanionBehavior, out: &mut ServerUpdate) -> bool {
     let _ = out;
-    // 0x004057b9: the leader in the world's creature map.
-    let Some(leader) = entities.get(&this.leader).cloned() else { return false };
-    let lp = pos_at(&leader.0);
+    // 0x004057b9: snapshot only the fields needed from the leader. EntityData is a
+    // multi-kilobyte record; cloning it for every companion tick needlessly copies inventory,
+    // appearance and equipment data.
+    let Some((lp, leader_width)) = entities
+        .get(&this.leader)
+        .map(|leader| (pos_at(&leader.0), f32_at(&leader.0, 0x70)))
+    else {
+        return false;
+    };
     let (me, scale) = {
         let e = entities.get_mut(&id).expect("creature");
         let me = pos_at(&e.0);
@@ -730,7 +755,7 @@ pub fn companion_update(world: &mut World, entities: &mut BTreeMap<i64, EntityDa
         return false;
     }
     // 0x00405a07: straight to the leader when the way is walkable.
-    let reach = scale[0] + f32_at(&leader.0, 0x70);
+    let reach = scale[0] + leader_width;
     let direct = {
         let e = entities.get(&id).expect("creature");
         path::walk_direct(world, e, states.entry(id).or_default(), me, lp, reach)
