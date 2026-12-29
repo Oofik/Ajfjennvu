@@ -502,7 +502,23 @@ pub fn apply_hit(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, st
         out.hits.push(hit.clone());
         return;
     }
-    let attacker = entities.get(&aid).cloned();
+    // Capture only the threat increment before mutating the target. This preserves the
+    // original self-hit semantics (attacker == target) without cloning the full EntityData.
+    let threat_inc = if damage >= 0.0 {
+        entities.get(&aid).map(|att| {
+            if is_ranged(att) {
+                damage
+            } else if i32_at(&att.0, 0x54) == 0x19 {
+                damage * 10.0f32
+            } else if two_handed(equipment(att, 7)) && att.0[0x131] == 1 {
+                damage * 20.0f32
+            } else {
+                damage * 2.0f32
+            }
+        })
+    } else {
+        None
+    };
     if damage > 0.0 {
         let t = entities.get_mut(&tid).expect("target");
         let p = pow(2.0, f64::from((i32_at(&t.0, 0x180) - 1 + i32::from(t.0[0x198])) as f32 * 0.25f32)) as f32;
@@ -516,19 +532,10 @@ pub fn apply_hit(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, st
             w32(&mut t.0, 0x11c, 3000);
         }
     }
-    if damage >= 0.0 && let Some(att) = &attacker {
+    if let Some(inc) = threat_inc {
         states.entry(aid).or_default().last_target = tid;
         states.entry(tid).or_default().last_target = aid;
         *states.entry(aid).or_default().hits_landed.entry(tid).or_insert(0.0) += 1.0;
-        let inc = if is_ranged(att) {
-            damage
-        } else if i32_at(&att.0, 0x54) == 0x19 {
-            damage * 10.0f32
-        } else if two_handed(equipment(att, 7)) && att.0[0x131] == 1 {
-            damage * 20.0f32
-        } else {
-            damage * 2.0f32
-        };
         let t = states.entry(tid).or_default().threat.entry(aid).or_insert(0.0);
         *t += inc + 0.01f32;
         alert_allies(entities, states, aid, tid, out);
