@@ -153,8 +153,14 @@ fn cube_matrix(point: [f32; 3], angle: f32, rx: f32, rz: f32, a: f32, k: f32, si
 /// objects pass (`0x004b2ec6`) sets 1 just before the call. Other callers inherit whatever
 /// alpha is current (see the report).
 pub fn draw_beam(ctx: &SceneCtx, a: &BeamArgs, particles: &mut ParticleSystem, rng: &mut MsvcRand) -> Vec<ModelDraw> {
-    let gc = ctx.gc;
     let mut out = Vec::new();
+    draw_beam_into(ctx, a, particles, rng, &mut out);
+    out
+}
+
+/// Append beam cubes and sparks to an existing frame draw vector.
+pub fn draw_beam_into(ctx: &SceneCtx, a: &BeamArgs, particles: &mut ParticleSystem, rng: &mut MsvcRand, out: &mut Vec<ModelDraw>) {
+    let gc = ctx.gc;
     let [dx, dy, dz] = a.dir;
     // 0x00471dab: a vector perpendicular to the direction, (0, 0, 1) × dir.
     let zdz = dz * 0.0;
@@ -204,7 +210,7 @@ pub fn draw_beam(ctx: &SceneCtx, a: &BeamArgs, particles: &mut ParticleSystem, r
     }
     // 0x004722c8.
     if a.segments <= 0 {
-        return out;
+        return;
     }
     let n = a.segments as f32;
     let phase = ((a.time % a.segments) as f32) / n;
@@ -257,7 +263,6 @@ pub fn draw_beam(ctx: &SceneCtx, a: &BeamArgs, particles: &mut ParticleSystem, r
         let pt = helix_point(p, u, w, k, a3, 0.3, true);
         out.push(draw(cube_matrix(pt, a.angle, rx * 3.0, rz * 3.0, a3, k, a.size), a.colors[2]));
     }
-    out
 }
 
 #[cfg(test)]
