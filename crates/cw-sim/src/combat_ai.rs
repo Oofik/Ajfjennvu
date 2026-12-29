@@ -1662,7 +1662,9 @@ pub fn creature_attack(world: &mut World, entities: &mut BTreeMap<i64, EntityDat
                 false
             };
             if sounds {
-                let a_now = entities[&aid].clone();
+                // No entity is mutated while choosing the sound; borrow the live
+                // attacker rather than copying the full entity block.
+                let a_now = entities.get(&aid).expect("attacker");
                 if magic {
                     if a_now.0[0x131] == 1 {
                         out.sounds.push(sound_at(pos_blocks(t_pos), 0x2a, 1.0, 1.0));
@@ -1798,7 +1800,9 @@ pub fn creature_attack(world: &mut World, entities: &mut BTreeMap<i64, EntityDat
         }
     }
     if let Some(a) = &att {
-        let a_now = entities.get(&aid).cloned().unwrap_or_else(|| a.clone());
+        // The live attacker is preferred, with the original snapshot as the fallback
+        // for the rare case where an earlier hit removed it.
+        let a_now = entities.get(&aid).unwrap_or(a);
         if i32_at(&t.0, 0x11c) < -3000 && t.0[0x50] != 6 {
             // 0x004d1432: the stun roll.
             let am = a_now.0[0x58];
