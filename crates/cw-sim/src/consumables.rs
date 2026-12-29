@@ -181,7 +181,7 @@ fn dist_sq(a: [i64; 3], b: [i64; 3]) -> f32 {
 /// `((1 - (0.9 - s * 0.5) * exposure) - (0.5 - s * 0.5) * |vel|) * dt * 5e-4` (`s` the 0x4f
 /// skill factor) and is clamped to 0..1. `others` are the other creatures (id order), `flags`
 /// the creature's own `entity+0x114` as the movement holds it.
-pub fn sneak_guard(world: &World, others: &BTreeMap<i64, EntityData>, id: i64, flags: u16, e: &EntityData, st: &mut CreatureState, dt_f: f32) {
+pub fn sneak_guard(world: &World, others: &BTreeMap<i64, EntityData>, zones: &[(i32, i32)], id: i64, flags: u16, e: &EntityData, st: &mut CreatureState, dt_f: f32) {
     let pos = pos_at(&e.0);
     // 0x0053f3d1: `sub_41cae0` is the time of day (`world+0x80015c`).
     let tod = world.time_of_day as f32 * 2.0f32 / 86_400_000.0f32 - 1.0f32;
@@ -190,9 +190,10 @@ pub fn sneak_guard(world: &World, others: &BTreeMap<i64, EntityData>, id: i64, f
     let mut exposure = light_at(world, pos) * dark;
     // Performance note for a future optimiser: the zone set is rebuilt per sneaking creature;
     // the original builds it once at the start of the tick.
-    let players = others.values().chain(std::iter::once(e)).filter(|o| o.0[0x50] == 0);
-    let zones = player_zones(world, players);
-    for (zx, zy) in zones {
+    // `zones` is the world tick's already sorted/deduplicated 3x3 neighbourhood of every
+    // player. Reusing it avoids rebuilding a BTreeSet and rechecking loaded zones per sneaking
+    // creature.
+    for &(zx, zy) in zones {
         let Some(z) = world.zone(zx, zy) else { continue };
         // 0x0053f4a0: the props.
         for p in &z.props {
