@@ -599,6 +599,18 @@ fn world_creation_valid(name: &str, seed: &str, worlds: &[WorldEntry]) -> bool {
     name.encode_utf16().count() > 1
 }
 
+/// Whether the "Please wait..." overlay should cover the current screen.
+/// Keep the screen exclusions in one place so world transitions and per-frame UI rules
+/// cannot disagree for a frame.
+pub fn should_show_wait(ui: &GameUi, game: &GameView) -> bool {
+    let m = &ui.m;
+    let screen_allows_wait = !ui.visible(m.start_root)
+        && !ui.visible(m.char_select_root)
+        && !ui.visible(m.server_root)
+        && !ui.visible(m.world_select_root);
+    screen_allows_wait && (game.load_distance < 8.0 || game.world_pending)
+}
+
 /// The screen rules at the start of `update` 0x00488ee0 (0x00488f.. to 0x00489ca0). Emits
 /// the menu-screen camera orbit when a select screen is up.
 pub fn frame_rules(ui: &mut GameUi, game: &mut GameView, out: &mut Vec<UiAction>) {
@@ -630,14 +642,10 @@ pub fn frame_rules(ui: &mut GameUi, game: &mut GameView, out: &mut Vec<UiAction>
         || ui.visible(m.world_create_root)
         || ui.visible(m.server_root);
     ui.set_visible(m.back, any_menu);
-    // "Please wait...": the world is near but not meshed and no screen covers it, or the
-    // world is pending. `load < 8 && load != 8` (a `comiss` pair: NaN is not "less").
-    let wait = (game.load_distance < 8.0
-        && !ui.visible(m.start_root)
-        && !ui.visible(m.char_select_root)
-        && !ui.visible(m.server_root)
-        && !ui.visible(m.world_select_root))
-        || game.world_pending;
+    // The loading overlay is only valid when no start/selection/server screen covers it.
+    // Apply the same screen gate to both the mesh-distance and pending-world conditions:
+    // an asynchronous world request must not replace the character/world selection UI.
+    let wait = should_show_wait(ui, game);
     ui.set_visible(m.wait, wait);
     let ws = ui.visible(m.world_select_root);
     ui.set_visible(m.multiplayer_worlds, ws);
@@ -775,6 +783,34 @@ mod tests {
             assert_eq!(t.shape.source.flags, cw_ui::font::align::H_CENTER);
             assert_eq!(t.shape.source.font_file, "resource1.dat");
         }
+    }
+
+    #[test]
+    fn pending_world_does_not_cover_start_or_selection_screens() {
+        let (mut ui, mut game) = setup();
+        let m = ui.m.clone();
+        let protected = [m.start_root, m.char_select_root, m.server_root, m.world_select_root];
+        let mut out = Vec::new();
+
+        game.load_distance = 20.0;
+        game.world_pending = true;
+
+        for active in protected {
+            for screen in protected {
+                ui.set_visible(screen, false);
+            }
+            ui.set_visible(active, true);
+            frame_rules(&mut ui, &mut game, &mut out);
+            assert!(ui.visible(active), "active menu screen was hidden");
+            assert!(!ui.visible(m.wait), "pending world covered a menu screen");
+        }
+
+        for screen in protected {
+            ui.set_visible(screen, false);
+        }
+        ui.set_visible(m.world_create_root, true);
+        frame_rules(&mut ui, &mut game, &mut out);
+        assert!(ui.visible(m.wait), "pending world should still show the loading overlay during world creation");
     }
 
     #[test]
