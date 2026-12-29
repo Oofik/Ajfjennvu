@@ -130,10 +130,8 @@ pub fn consumable_modes(world: &World, e: &mut EntityData, id: i64, dt: i32, out
     }
 }
 
-/// The zones the tick collects around the players at its start (`std::set<Zone*>` at
-/// `[ebp-0x2bf0]`, 0x00532815..0x005328d5): the loaded zones of the 3x3 around each player,
-/// zone coordinates `(pos / 65536) / 256` (both truncating). The original orders the set by
-/// address; coordinate order stands in (as in cw-server).
+/// A compatibility wrapper for the per-player-neighbour zone collection. The hot
+/// movement path uses `player_zones_into` with retained vector storage instead of a new tree.
 pub fn player_zones<'a>(world: &World, players: impl Iterator<Item = &'a EntityData>) -> BTreeSet<(i32, i32)> {
     let mut set = BTreeSet::new();
     for p in players {
@@ -148,6 +146,30 @@ pub fn player_zones<'a>(world: &World, players: impl Iterator<Item = &'a EntityD
         }
     }
     set
+}
+
+/// Fill the currently loaded 3x3 neighbourhood of every player in entity-map order.
+/// This is called immediately before a sneaking creature's movement, matching the original
+/// per-creature snapshot while reusing the caller's allocation.
+pub fn player_zones_into<'a>(
+    world: &World,
+    players: impl Iterator<Item = &'a EntityData>,
+    out: &mut Vec<(i32, i32)>,
+) {
+    out.clear();
+    for player in players {
+        let pos = pos_at(&player.0);
+        let (zx, zy) = (((pos[0] / 65536) as i32) / 256, ((pos[1] / 65536) as i32) / 256);
+        for x in zx - 1..=zx + 1 {
+            for y in zy - 1..=zy + 1 {
+                if world.zone(x, y).is_some() {
+                    out.push((x, y));
+                }
+            }
+        }
+    }
+    out.sort_unstable();
+    out.dedup();
 }
 
 /// `World::lightAt` 0x004d5c80: the light at a 16.16 position (each axis divided by 65536,
