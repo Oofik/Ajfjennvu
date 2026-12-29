@@ -335,11 +335,7 @@ fn update_one(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, state
     // 0x546880: proj = &*it; kind 1: the velocity is untouched.
     if p.kind == 1 {
     } else if p.kind == 2 {
-        // 0x5468a2: the return flight. Owner ID 0 is the null sentinel, even when
-        // the first zone spawn occupies entity-map key 0.
-        if p.owner_id == 0 {
-            return false;
-        }
+        // 0x5468a2: the return flight. No owner: removed.
         let Some(owner) = entities.get(&p.owner_id) else { return false };
         let opos = pos_at(&owner.0);
         let age = p.age;
@@ -380,7 +376,7 @@ fn update_one(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, state
         if p.kind == 3 {
             return false;
         }
-        if p.owner_id != 0 && entities.contains_key(&p.owner_id) {
+        if entities.contains_key(&p.owner_id) {
             rescale_mode_time(entities, states, p.owner_id);
         }
         return false;
@@ -392,7 +388,7 @@ fn update_one(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, state
 fn step_body(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, p: &mut Projectile, step: [f32; 3], dt: i32, dt_s: f32, out: &mut ServerUpdate, dirty: &mut BTreeSet<(i32, i32)>) -> bool {
     // ---- B1 0x547225: setup.
     // ownerA (0x547236) and owner (0x54732c) are both findEntity(world, &proj->ownerId).
-    let owner_a: Option<i64> = (p.owner_id != 0 && entities.contains_key(&p.owner_id)).then_some(p.owner_id);
+    let owner_a: Option<i64> = entities.contains_key(&p.owner_id).then_some(p.owner_id);
     let len = length3(step); // 0x547257
     let steps = cvtt(len * 2.0f32 + 1.0f32); // 0x547262
     let sf = steps as f32;
@@ -765,15 +761,15 @@ fn step_body(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states
 
 
 #[cfg(test)]
-mod owner_sentinel_tests {
+mod owner_id_tests {
     use super::*;
 
     #[test]
-    fn return_projectile_with_null_owner_is_removed_even_if_entity_zero_exists() {
-        let mut zero = EntityData::constructed();
-        zero.0[0x15c..0x160].copy_from_slice(&100.0f32.to_le_bytes());
-        let mut entities = BTreeMap::from([(0, zero)]);
-        let mut states = BTreeMap::new();
+    fn return_projectile_can_track_real_creature_zero() {
+        let mut owner = EntityData::constructed();
+        owner.0[0x15c..0x160].copy_from_slice(&100.0f32.to_le_bytes());
+        let mut entities = BTreeMap::from([(0, owner)]);
+        let mut states: BTreeMap<i64, CreatureState> = BTreeMap::new();
         let mut projectiles = vec![Projectile {
             owner_id: 0,
             kind: 2,
@@ -793,16 +789,17 @@ mod owner_sentinel_tests {
             &mut dirty,
         );
 
-        assert!(projectiles.is_empty());
+        assert_eq!(projectiles.len(), 1, "entity 0 is a valid projectile owner");
     }
 
     #[test]
-    fn expired_ownerless_projectile_does_not_rescale_entity_zero_animation() {
-        let mut zero = EntityData::constructed();
-        zero.0[0x5c..0x60].copy_from_slice(&750i32.to_le_bytes());
-        zero.0[0x15c..0x160].copy_from_slice(&100.0f32.to_le_bytes());
-        let mut entities = BTreeMap::from([(0, zero)]);
-        let mut states = BTreeMap::new();
+    fn expired_projectile_rescales_real_owner_zero() {
+        let mut owner = EntityData::constructed();
+        owner.0[0x5c..0x60].copy_from_slice(&750i32.to_le_bytes());
+        owner.0[0x60..0x64].copy_from_slice(&12i32.to_le_bytes());
+        owner.0[0x15c..0x160].copy_from_slice(&100.0f32.to_le_bytes());
+        let mut entities = BTreeMap::from([(0, owner)]);
+        let mut states: BTreeMap<i64, CreatureState> = BTreeMap::new();
         let mut projectiles = vec![Projectile {
             owner_id: 0,
             kind: 0,
@@ -824,6 +821,6 @@ mod owner_sentinel_tests {
         );
 
         assert!(projectiles.is_empty());
-        assert_eq!(i32_at(&entities[&0].0, 0x5c), 750);
+        assert_eq!(i32_at(&entities[&0].0, 0x60), 0);
     }
 }
