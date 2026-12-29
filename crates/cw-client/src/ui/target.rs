@@ -141,6 +141,16 @@ pub struct PlateCreature<'a> {
 /// `std::sort` is not stable, ties keep map order here). `creatures` in world-map (id)
 /// order; `under_crosshair(id)` is the aim pass's flag.
 pub fn plate_candidates(creatures: &[PlateCreature], player_pos: [i64; 3], under_crosshair: &dyn Fn(i64) -> bool) -> Vec<PlateCandidate> {
+    plate_candidates_iter(creatures.iter().copied(), player_pos, under_crosshair)
+}
+
+/// Candidate builder for callers that already have an entity-map iterator. It avoids first
+/// materializing a second full-world `Vec<PlateCreature>` on every HUD frame.
+pub fn plate_candidates_iter<'a>(
+    creatures: impl IntoIterator<Item = PlateCreature<'a>>,
+    player_pos: [i64; 3],
+    under_crosshair: &dyn Fn(i64) -> bool,
+) -> Vec<PlateCandidate> {
     let mut v = Vec::new();
     for c in creatures {
         // 0x0049093a: `0 >= hp` skips (`comiss 0, hp; jae`).
