@@ -46,6 +46,8 @@
 #![allow(dead_code)]
 
 use std::collections::HashMap;
+#[cfg(target_os = "android")]
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -87,6 +89,9 @@ pub struct ExecSink {
     /// Frames between low-frequency diagnostics, to inspect blank-world reports in logcat.
     #[cfg(target_os = "android")]
     diagnostic_frames: u32,
+    /// Number of uncaptured wgpu errors, exposed in the temporary on-screen status row.
+    #[cfg(target_os = "android")]
+    gpu_error_count: Arc<AtomicU32>,
 }
 
 impl ExecSink {
@@ -96,6 +101,16 @@ impl ExecSink {
         // the original immediate/mailbox behaviour and the game's own frame limiter.
         let ctx = GpuContext::new(window, size.width, size.height, cfg!(target_os = "android"))
             .map_err(|e| e.to_string())?;
+        #[cfg(target_os = "android")]
+        let gpu_error_count = {
+            let count = Arc::new(AtomicU32::new(0));
+            let callback_count = Arc::clone(&count);
+            ctx.device.on_uncaptured_error(Arc::new(move |error| {
+                let number = callback_count.fetch_add(1, Ordering::Relaxed) + 1;
+                eprintln!("cw-client Android GPU validation error {number}: {error}");
+            }));
+            count
+        };
         #[cfg(target_os = "android")]
         {
             let adapter = ctx.adapter.get_info();
@@ -113,6 +128,8 @@ impl ExecSink {
             mobile_hud: Default::default(),
             #[cfg(target_os = "android")]
             diagnostic_frames: 0,
+            #[cfg(target_os = "android")]
+            gpu_error_count,
         })
     }
 
@@ -187,22 +204,27 @@ impl FrameSink for ExecSink {
         {
             let stats = self.exec.render_with_overlay(&mut self.ctx, frame, &mut self.res, Some(&mut self.mobile_hud));
             self.diagnostic_frames = self.diagnostic_frames.wrapping_add(1);
+            let mode = if frame.pass(cw_render::frame::PassKind::MapScreen).is_some() {
+                "map"
+            } else if frame.pass(cw_render::frame::PassKind::Sky).is_some() {
+                "world"
+            } else {
+                "gui-only"
+            };
+            let mode_code = match mode { "world" => 1, "map" => 2, _ => 0 };
+            let sky = frame.pass(cw_render::frame::PassKind::Sky).map_or(0, |p| p.draws.len());
+            let terrain = frame.pass(cw_render::frame::PassKind::Terrain).map_or(0, |p| p.draws.len());
+            let ready_chunks = r.chunks.iter().filter(|(_, b)| b.is_some()).count();
+            let (passes, draws, skipped, pipelines) = stats.map_or((0, 0, 0, 0), |s| {
+                (s.render_passes, s.draws, s.skipped, s.pipelines)
+            });
             if self.diagnostic_frames == 1 || self.diagnostic_frames % 120 == 0 {
-                let mode = if frame.pass(cw_render::frame::PassKind::MapScreen).is_some() {
-                    "map"
-                } else if frame.pass(cw_render::frame::PassKind::Sky).is_some() {
-                    "world"
-                } else {
-                    "gui-only"
-                };
-                let sky = frame.pass(cw_render::frame::PassKind::Sky).map_or(0, |p| p.draws.len());
-                let terrain = frame.pass(cw_render::frame::PassKind::Terrain).map_or(0, |p| p.draws.len());
-                let ready_chunks = r.chunks.iter().filter(|(_, b)| b.is_some()).count();
-                let (passes, draws, skipped, pipelines) = stats.map_or((0, 0, 0, 0), |s| {
-                    (s.render_passes, s.draws, s.skipped, s.pipelines)
-                });
+                let errors = self.gpu_error_count.load(Ordering::Relaxed);
+                self.mobile_hud.set_debug_label(format!(
+                    "M{mode_code} S{sky} T{terrain} C{ready_chunks} D{draws} X{skipped} E{errors}"
+                ));
                 eprintln!(
-                    "cw-client Android render: mode={mode} sky={sky} terrain={terrain} ready_chunks={ready_chunks}/{} gpu_passes={passes} gpu_draws={draws} gpu_skipped={skipped} pipelines={pipelines}",
+                    "cw-client Android render: mode={mode} sky={sky} terrain={terrain} ready_chunks={ready_chunks}/{} gpu_passes={passes} gpu_draws={draws} gpu_skipped={skipped} pipelines={pipelines} gpu_errors={errors}",
                     r.chunks.len()
                 );
             }
