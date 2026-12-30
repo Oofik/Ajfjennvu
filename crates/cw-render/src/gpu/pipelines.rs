@@ -53,7 +53,10 @@ pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusSt
 /// `cube::Model::buildMesh` 0x004e7870).
 ///
 /// - `position`: D3DDECLTYPE_UBYTE4 POSITION0 @0: block x, y, z inside the mesh and the face
-///   index (0:+X 1:-X 2:+Y 3:-Y 4:+Z 5:-Z) in w. Fetched as `Uint8x4` (unnormalised).
+///   index (0:+X 1:-X 2:+Y 3:-Y 4:+Z 5:-Z) in w. The GPU reads the bytes through
+///   `Unorm8x4`; vertex shader 00 multiplies by 255 to reconstruct the original integers.
+///   This keeps the original 8-byte vertex while avoiding integer-attribute fetch differences
+///   between Vulkan and OpenGL ES drivers.
 /// - `color`: D3DDECLTYPE_D3DCOLOR COLOR0 @4, stored exactly as the original's DWORD
 ///   `0xAARRGGBB` in little-endian memory order, i.e. bytes `[B, G, R, A]`. Fetched as
 ///   `Unorm8x4` and swizzled `.zyxw` in vertex shader 00. A = light level (light/255).
@@ -93,7 +96,7 @@ pub struct GuiVertex {
 }
 
 const WORLD_ATTRIBUTES: [wgpu::VertexAttribute; 2] = [
-    wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint8x4, offset: 0, shader_location: 0 },
+    wgpu::VertexAttribute { format: wgpu::VertexFormat::Unorm8x4, offset: 0, shader_location: 0 },
     wgpu::VertexAttribute { format: wgpu::VertexFormat::Unorm8x4, offset: 4, shader_location: 1 },
 ];
 
@@ -709,6 +712,23 @@ impl PassState {
             Gui | Blit | Downsample2 | Downsample3 | Downsample4 => overlay,
             GuiSubtract => PassState { blend: Some(GUI_SUBTRACT_BLEND), ..overlay },
             BlurVertical | BlurHorizontal => PassState { blend: None, ..overlay },
+        }
+    }
+}
+
+
+#[cfg(test)]
+mod world_vertex_portability_tests {
+    use super::*;
+
+    #[test]
+    fn normalized_world_position_preserves_every_packed_byte() {
+        assert_eq!(WORLD_VERTEX_LAYOUT.array_stride, 8);
+        assert_eq!(WORLD_ATTRIBUTES[0].format, wgpu::VertexFormat::Unorm8x4);
+        for byte in 0u16..=255 {
+            let fetched = byte as f32 / 255.0;
+            let reconstructed = fetched * 255.0;
+            assert_eq!(reconstructed.round() as u16, byte);
         }
     }
 }
