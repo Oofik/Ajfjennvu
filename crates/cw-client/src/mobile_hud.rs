@@ -155,12 +155,25 @@ pub struct MobileHudOverlay {
     knob_dirty: bool,
     pipeline: Option<wgpu::RenderPipeline>,
     pipeline_format: Option<wgpu::TextureFormat>,
+    /// Temporary render-path readout, placed at the top centre without moving the controls.
+    debug_label: String,
 }
 
 impl MobileHudOverlay {
     pub fn set_state(&mut self, visible: bool, stick: [i32; 2]) {
         self.visible = visible;
         self.stick = [stick[0].clamp(-32767, 32767), stick[1].clamp(-32767, 32767)];
+    }
+
+    /// Update the temporary renderer readout. It is rebuilt only when the status changes.
+    pub fn set_debug_label(&mut self, label: String) {
+        if self.debug_label == label {
+            return;
+        }
+        self.debug_label = label;
+        if let Some((width, height)) = self.cached_size {
+            self.rebuild(width, height);
+        }
     }
 
     fn ensure_pipeline(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
@@ -282,6 +295,13 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             mesh.button(center[0], center[1], l.action_radius, label);
         }
 
+        // Debug status only: a narrow row at the top centre, leaving the control layout
+        // and every touch hit region unchanged.
+        if !self.debug_label.is_empty() {
+            mesh.rect(w * 0.32, 8.0, w * 0.36, 24.0, [0.0, 0.0, 0.0, 0.55]);
+            mesh.pixel_text(w * 0.5, 20.0, 64.0, &self.debug_label);
+        }
+
         self.vertices = mesh.vertices;
         self.cached_size = Some((width, height));
         self.cached_stick = [0; 2];
@@ -371,9 +391,23 @@ impl MeshBuilder {
         match ch {
             'M' => [17, 27, 21, 21, 17, 17, 17],
             'Q' => [14, 17, 17, 17, 21, 18, 13],
-            '3' => [30, 1, 1, 14, 1, 1, 30],
-            '2' => [14, 17, 1, 2, 4, 8, 31],
+            'S' => [15, 16, 16, 14, 1, 1, 30],
+            'T' => [31, 4, 4, 4, 4, 4, 4],
+            'C' => [14, 17, 16, 16, 16, 17, 14],
+            'D' => [30, 17, 17, 17, 17, 17, 30],
+            'X' => [17, 17, 10, 4, 10, 17, 17],
+            'E' => [31, 16, 16, 30, 16, 16, 31],
+            '0' => [14, 17, 19, 21, 25, 17, 14],
             '1' => [4, 12, 4, 4, 4, 4, 14],
+            '2' => [14, 17, 1, 2, 4, 8, 31],
+            '3' => [30, 1, 1, 14, 1, 1, 30],
+            '4' => [2, 6, 10, 18, 31, 2, 2],
+            '5' => [31, 16, 16, 30, 1, 1, 30],
+            '6' => [6, 8, 16, 30, 17, 17, 14],
+            '7' => [31, 1, 2, 4, 8, 8, 8],
+            '8' => [14, 17, 17, 14, 17, 17, 14],
+            '9' => [14, 17, 17, 15, 1, 2, 12],
+            ':' => [0, 4, 4, 0, 4, 4, 0],
             '/' => [1, 2, 2, 4, 8, 8, 16],
             _ => [0; 7],
         }
