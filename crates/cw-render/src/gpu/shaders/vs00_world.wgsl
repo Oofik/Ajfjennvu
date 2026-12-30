@@ -69,7 +69,7 @@ struct WorldVsConstants {
 @group(0) @binding(0) var<uniform> vs: WorldVsConstants;
 
 struct WorldVertexIn {
-    @location(0) position: vec4<u32>,
+    @location(0) position: vec4<f32>,
     @location(1) color_bgra: vec4<f32>,
 }
 
@@ -96,7 +96,7 @@ fn face_normal(w: f32) -> vec3<f32> {
 @vertex
 fn vs_main(in: WorldVertexIn) -> WorldVsOut {
     var out: WorldVsOut;
-    let pos = vec4<f32>(in.position);
+    let pos = in.position * 255.0;
     let vcolor = in.color_bgra.zyxw;
 
     // mad r0, v0.xyzx, (1,1,1,0), (0,0,0,1)
