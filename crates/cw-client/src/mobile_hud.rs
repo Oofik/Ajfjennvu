@@ -155,25 +155,12 @@ pub struct MobileHudOverlay {
     knob_dirty: bool,
     pipeline: Option<wgpu::RenderPipeline>,
     pipeline_format: Option<wgpu::TextureFormat>,
-    /// Temporary render-path readout, placed at the top centre without moving the controls.
-    debug_label: String,
 }
 
 impl MobileHudOverlay {
     pub fn set_state(&mut self, visible: bool, stick: [i32; 2]) {
         self.visible = visible;
         self.stick = [stick[0].clamp(-32767, 32767), stick[1].clamp(-32767, 32767)];
-    }
-
-    /// Update the temporary renderer readout. It is rebuilt only when the status changes.
-    pub fn set_debug_label(&mut self, label: String) {
-        if self.debug_label == label {
-            return;
-        }
-        self.debug_label = label;
-        if let Some((width, height)) = self.cached_size {
-            self.rebuild(width, height);
-        }
     }
 
     fn ensure_pipeline(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
@@ -293,13 +280,6 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         mesh.button(l.attack[0], l.attack[1], l.attack_radius, "M1/M2");
         for (center, label) in l.actions.into_iter().zip(["M3", "Q", "1", "2", "3"]) {
             mesh.button(center[0], center[1], l.action_radius, label);
-        }
-
-        // Debug status only: a narrow row at the top centre, leaving the control layout
-        // and every touch hit region unchanged.
-        if !self.debug_label.is_empty() {
-            mesh.rect(w * 0.32, 8.0, w * 0.36, 24.0, [0.0, 0.0, 0.0, 0.55]);
-            mesh.pixel_text(w * 0.5, 20.0, 64.0, &self.debug_label);
         }
 
         self.vertices = mesh.vertices;
