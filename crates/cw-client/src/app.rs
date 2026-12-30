@@ -220,9 +220,6 @@ impl FrameSink for ExecSink {
             });
             if self.diagnostic_frames == 1 || self.diagnostic_frames % 120 == 0 {
                 let errors = self.gpu_error_count.load(Ordering::Relaxed);
-                self.mobile_hud.set_debug_label(format!(
-                    "M{mode_code} S{sky} T{terrain} C{ready_chunks} D{draws} X{skipped} E{errors}"
-                ));
                 eprintln!(
                     "cw-client Android render: mode={mode} sky={sky} terrain={terrain} ready_chunks={ready_chunks}/{} gpu_passes={passes} gpu_draws={draws} gpu_skipped={skipped} pipelines={pipelines} gpu_errors={errors}",
                     r.chunks.len()
