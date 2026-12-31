@@ -782,6 +782,21 @@ pub fn widget_texts(ui: &GameUi, game: &GameView, out: &FrameOutput, texts: &mut
             texts.entry(w).or_default().extend(v);
         }
     }
+    // The full-map overlay widget (+0x8008a4): each native label is drawn twice,
+    // first white with the black width-3 outline, then in its site/cell colour.
+    if let (Some(w), Some(map)) = (ui.m.map_overlay_widget, out.map_overlay.as_ref()) {
+        let mut v = Vec::with_capacity(map.labels.len() * 2);
+        for label in &map.labels {
+            let align = cw_ui::font::align::H_CENTER;
+            let outline = style(label.size, label.outline, 0.0, align, 0.0);
+            let fill = style(label.size, 0.0, 0.0, align, 0.0);
+            v.push(text_call(&label.text, label.position, outline, [1.0; 4], [0.0, 0.0, 0.0, 1.0]));
+            v.push(text_call(&label.text, label.position, fill, label.color, [0.0; 4]));
+        }
+        if !v.is_empty() {
+            texts.entry(w).or_default().extend(v);
+        }
+    }
     // SpeechWidget 0x004e5f90: the answer options (white with a black outline of 3, then
     // white or cyan (0, 1, 1, 1) without stroke).
     if let Some(w) = ui.m.speech {
@@ -1008,9 +1023,6 @@ mod tests {
         assert_eq!(v[1].style.size, 10.0);
     }
 
-    /// The four bubble clones carry a SpeechWidget of the ctor's size (0x004e5c90 /
-    /// 0x00627c00: 250 wide), so 0x004e65a0 wraps at 220 and a villager's sentence takes a
-    /// few lines, not one per word. Skipped without `CW_GAME_DIR`.
     #[test]
     fn widget_texts_emit_floating_damage_on_the_text_fx_layer() {
         let mut ui = GameUi::default();
@@ -1032,6 +1044,37 @@ mod tests {
         assert_eq!(calls[0].style.size, 18.0);
     }
 
+    #[test]
+    fn widget_texts_emit_map_overlay_labels_on_the_native_map_layer() {
+        let mut ui = GameUi::default();
+        let root = ui.gui.add_plain_node(None, "mapoverlay");
+        let w = ui.gui.add_widget(root, &WidgetSource::default());
+        ui.m.map_overlay_widget = Some(w);
+        let mut out = FrameOutput::default();
+        out.map_overlay = Some(super::super::map_overlay::MapOverlayFrame {
+            labels: vec![super::super::map_overlay::MapLabel {
+                text: "Cave".into(),
+                position: [240.0, 180.0],
+                size: 10.0,
+                color: [0.2, 1.0, 0.2, 1.0],
+                outline: 3.0,
+            }],
+            hovered_zone: None,
+        });
+        let mut texts = BTreeMap::new();
+        widget_texts(&ui, &GameView::default(), &out, &mut texts);
+        let calls = &texts[&w];
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].color, [1.0; 4]);
+        assert_eq!(calls[0].stroke_color, [0.0, 0.0, 0.0, 1.0]);
+        assert_eq!(calls[0].style.size, 10.0);
+        assert_eq!(calls[1].color, [0.2, 1.0, 0.2, 1.0]);
+        assert_eq!(calls[1].stroke_color, [0.0; 4]);
+    }
+
+    /// The four bubble clones carry a SpeechWidget of the ctor's size (0x004e5c90 /
+    /// 0x00627c00: 250 wide), so 0x004e65a0 wraps at 220 and a villager's sentence takes a
+    /// few lines, not one per word. Skipped without `CW_GAME_DIR`.
     #[test]
     fn bubble_widgets_are_250_wide_and_wrap_sentences() {
         let Some(dir) = std::env::var_os("CW_GAME_DIR").map(std::path::PathBuf::from) else {

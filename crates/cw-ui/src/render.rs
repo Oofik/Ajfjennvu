@@ -1003,9 +1003,13 @@ impl Renderer<'_, '_, '_, '_> {
     fn widget_draw(&mut self, w: WidgetId, n: NodeId, world: &Mat4) {
         let mark = |after_texts| GuiCommand::WidgetMark(cw_render::frame::GuiAnchor { widget: w as u32, after_texts });
         self.out.commands.push(mark(false));
-        if let Some(texts) = self.view.widget_texts.get(&w) {
+        // GuiView is owned by the caller, so retaining references here avoids cloning
+        // every UTF-16 label and rectangle on every frame. The draw helpers only append to
+        // this renderer's output and do not mutate the source view.
+        let view = self.view;
+        if let Some(texts) = view.widget_texts.get(&w) {
             let (flat, scale) = (self.text_transform(world), self.pixel_scale());
-            for t in texts.clone() {
+            for t in texts {
                 let td = match self.fonts.engine.get_font(self.fonts.files, &t.font) {
                     Some(f) => f.draw_scaled(&t.text, t.origin, &flat, &t.style, scale),
                     None => continue,
@@ -1013,8 +1017,8 @@ impl Renderer<'_, '_, '_, '_> {
                 self.emit_text(&t.font, &td, t.color, t.stroke_color);
             }
         }
-        if let Some(rects) = self.view.widget_rects.get(&w) {
-            for r in rects.clone() {
+        if let Some(rects) = view.widget_rects.get(&w) {
+            for r in rects {
                 self.fill_rect(world, r.pos, r.size, r.color);
             }
         }

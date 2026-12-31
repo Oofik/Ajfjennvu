@@ -2611,12 +2611,23 @@ impl Controller {
             &mut pieces,
         );
         world.rng = rng;
-        // 0x004ae27e..0x004ae370 (world frames only): the GUI root `GC+0x800884` is visible
-        // exactly when no menu screen is (`scene::GuiVisibility::apply` in the gather).
-        if self.scene.mode == FrameMode::World {
-            let g = self.ui.m.gui_root;
-            self.ui.set_visible(g, pieces.gui.hud);
-        }
+        // 0x004ac260 / 0x004ae220..0x004ae369: the full map has its own label
+        // overlay root (+0x8008a0). Hide the ordinary HUD root while that overlay is shown.
+        let any_screen = [
+            self.ui.m.start_root,
+            self.ui.m.char_create_root,
+            self.ui.m.char_select_root,
+            self.ui.m.server_root,
+            self.ui.m.world_select_root,
+            self.ui.m.world_create_root,
+            self.ui.m.wait,
+        ]
+        .into_iter()
+        .any(|node| self.ui.visible(node));
+        let (gui_root_visible, map_overlay_visible) =
+            ui::map_overlay::overlay_roots(self.game.map_open, any_screen);
+        self.ui.set_visible(self.ui.m.gui_root, gui_root_visible);
+        self.ui.set_visible(self.ui.m.map_overlay_root, map_overlay_visible);
         for (i, c) in self.scene.chunks.iter().enumerate() {
             if let Some(k) = self.chunk_keys.get_mut(i) {
                 *k = c.distance_key;

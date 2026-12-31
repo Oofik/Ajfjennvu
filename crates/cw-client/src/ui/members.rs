@@ -118,6 +118,10 @@ pub struct GcMembers {
     // --- roots ---
     /// +0x800884: the in-game GUI root (`gui.plx`, `quest-tag.plx`).
     pub gui_root: Option<NodeId>,
+    /// +0x8008a0: the map's label overlay root (visible only while the full map is open).
+    pub map_overlay_root: Option<NodeId>,
+    /// +0x8008a4: the native MapOverlayWidget's text slot.
+    pub map_overlay_widget: Option<WidgetId>,
     /// +0x800880: character creation screen (hidden at start).
     pub char_create_root: Option<NodeId>,
     /// +0x800890: world creation screen.
@@ -1064,6 +1068,10 @@ pub fn construct(gui: &mut Gui, plx: &mut dyn PlxLoader) -> GcMembers {
     let text_fx = gui.add_plain_node(Some(top), "textFX");
     m.text_fx = Some(text_fx);
     m.text_fx_widget = Some(gui.add_widget(text_fx, &WidgetSource::default()));
+    // Native map labels use a separate root, not the ordinary HUD root.
+    let map_overlay_root = hidden(gui, Some(top), "mapoverlay");
+    m.map_overlay_root = Some(map_overlay_root);
+    m.map_overlay_widget = Some(gui.add_widget(map_overlay_root, &WidgetSource::default()));
     m.minimap = Some(gui.add_plain_node(g, "minimap"));
     // 0x0045adae..0x0045b55a: the banner is four TextShapes (0x006502e0,
     // `super::hud::banner_text_shape`): `landscape` +0x800858 (size 20, outlined) under the
@@ -1746,6 +1754,8 @@ mod tests {
         }
         assert!(gui.nodes[m.start_root.unwrap()].visible);
         assert!(gui.nodes[m.gui_root.unwrap()].visible);
+        assert!(!gui.nodes[m.map_overlay_root.unwrap()].visible);
+        assert!(m.map_overlay_widget.is_some());
         // Nine GameController connections from the ctor plus the three hidden small/delete
         // buttons' partners: 12 buttons, each to a distinct handler.
         assert_eq!(m.connections.len(), 12);
