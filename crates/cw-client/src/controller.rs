@@ -392,6 +392,8 @@ pub struct Controller {
     creature_inputs_scratch: Vec<CreatureInput>,
     /// Per-frame creature records for the world map/minimap, retaining vector capacity.
     map_creatures_scratch: Vec<cw_render::map::MapCreature>,
+    /// Reused list of visible damage values for the combat-text pass.
+    combat_text_scratch: Vec<ui::target::DamageTextInput>,
     /// Zones the tick changed, to mark for remeshing after the world lock is released.
     dirty_zones: std::collections::BTreeSet<(i32, i32)>,
     /// The join asked for every chunk to be remeshed.
@@ -630,6 +632,7 @@ impl Controller {
             frame_scratch: cw_render::frame::FrameCommands::default(),
             creature_inputs_scratch: Vec::new(),
             map_creatures_scratch: Vec::new(),
+            combat_text_scratch: Vec::new(),
             dirty_zones: std::collections::BTreeSet::new(),
             remesh_all: false,
             map_state: cw_render::map::MapState::default(),
@@ -1843,7 +1846,8 @@ impl Controller {
             // Stream the world-map entries straight into the candidate filter. Building a
             // temporary PlateCreature for every entity used to allocate and fill a full-world
             // vector every frame before the nearby/dead filter ran.
-            let mut combat_texts = Vec::new();
+            let mut combat_texts = std::mem::take(&mut self.combat_text_scratch);
+            combat_texts.clear();
             let candidates = ui::target::plate_candidates_iter(
                 nw.entities.iter().map(|(k, e)| {
                     let s = nw.states.get(k);
@@ -1949,7 +1953,9 @@ impl Controller {
             inp.plates = Some(plates);
             inp.damage_texts = Some(&combat_texts);
             inp.map = map;
-            self.ui.frame(&mut self.game, &mut inp)
+            let frame = self.ui.frame(&mut self.game, &mut inp);
+            self.combat_text_scratch = combat_texts;
+            frame
         };
         drop(tiles);
         drop(nw);
@@ -2116,12 +2122,6 @@ impl Controller {
         // 0x00491f16 and here reads them.
         crate::map_screen::reset_when_closed(self.game.map_open, &mut self.teleport_map, &mut self.teleport_pick);
         self.player.after_tick(world, &mut nw.entities, &mut nw.states, &mut after, &fi);
-        // Only active accumulators are aged; creatures without recent damage add no per-frame work.
-        for state in nw.states.values_mut() {
-            if state.damage_display.sum > 0.0 {
-                cw_sim::combat::damage_display_tick(&mut state.damage_display, dt);
-            }
-        }
         // 0x00498078..0x00498254: click-to-walk (never enabled in this build).
         if CLICK_TO_WALK {
             Self::click_to_walk(world, &mut nw.entities, &mut nw.states, id, dt, self.world_ms);

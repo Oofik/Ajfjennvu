@@ -24,7 +24,7 @@ use cw_net::EntityData;
 use cw_net::ServerUpdate;
 use cw_world::World;
 
-use crate::combat::{Buff, CreatureState};
+use crate::combat::{Buff, CreatureState, damage_display_tick};
 use crate::stats::max_hp;
 use crate::util::{f32_at, i32_at, is_blocking, is_mage, u16_at, w16, w32, wf32};
 
@@ -46,6 +46,8 @@ pub fn update_creature(world: &mut World, entities: &mut BTreeMap<i64, EntityDat
 /// buffer across its id-ordered creature updates, avoiding an allocation for every creature.
 #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
 pub fn update_creature_with_scratch(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, states: &mut BTreeMap<i64, CreatureState>, projectiles: &mut Vec<crate::projectile::Projectile>, dirty: &mut BTreeSet<(i32, i32)>, id: i64, dt: i32, out: &mut ServerUpdate, live: &mut Vec<Buff>) -> bool {
+    // Age damage in the existing creature pass instead of scanning the entire state map later.
+    damage_display_tick(&mut states.entry(id).or_default().damage_display, dt);
     let dt_f = dt as f32;
     let (hostile, stun) = {
         let e = entities.get_mut(&id).expect("creature");
