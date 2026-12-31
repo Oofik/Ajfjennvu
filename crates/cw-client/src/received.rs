@@ -515,17 +515,16 @@ pub fn other_hits(t: &mut Target<'_>, hits: Vec<cw_net::packet::Hit>, out: &mut 
         let target = i64_at(&h.0, 8);
         let damage = f32_at(&h.0, 0x10);
         let hit_type = h.0[0x45];
+        // Track HP damage before filtering this player's own outgoing hits. The server
+        // confirms local attacks in this list too, but those records are not relayed onward.
+        if target != t.local
+            && damage > 0.0
+            && !matches!(hit_type, 1 | 3 | 4 | 5)
+            && t.entities.contains_key(&target)
+        {
+            cw_sim::combat::damage_display_hit(&mut t.states.entry(target).or_default().damage_display, damage);
+        }
         if attacker != t.local {
-            // Local-player hits are counted by `local_hits`; the remaining relayed records
-            // can update a visible creature's accumulator here. Guard, mana-shield and
-            // absorbed hits do not subtract HP and are intentionally excluded.
-            if target != t.local
-                && damage > 0.0
-                && !matches!(hit_type, 1 | 3 | 4 | 5)
-                && t.entities.contains_key(&target)
-            {
-                cw_sim::combat::damage_display_hit(&mut t.states.entry(target).or_default().damage_display, damage);
-            }
             out.hits.push(h);
         }
     }

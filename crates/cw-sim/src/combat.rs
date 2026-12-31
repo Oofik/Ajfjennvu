@@ -51,7 +51,7 @@ pub fn damage_display_tick(display: &mut DamageDisplay, dt: i32) {
 }
 
 pub fn damage_display_hit(display: &mut DamageDisplay, damage: f32) {
-    if 0.0 < damage {
+    if damage.is_finite() && 0.0 < damage {
         if display.sum == 0.0 {
             display.since_start = 0;
         }

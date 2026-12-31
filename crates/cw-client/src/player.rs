@@ -1048,33 +1048,7 @@ pub fn respawn_point(world: &World, pos: [i64; 3]) -> [i64; 3] {
     }
 }
 
-/// The display counters of a creature's recent damage (`creature+0x13c8` the sum, `+0x13cc`
-/// the time since it began, `+0x13d0` the time since the last hit), which the HP bars read.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct DamageDisplay {
-    pub sum: f32,
-    pub since_start: i32,
-    pub since_hit: i32,
-}
-
-/// Ghidra line 4345 (per creature, every frame): after ten seconds without a hit the counters
-/// reset.
-pub fn damage_display_tick(d: &mut DamageDisplay, dt: i32) {
-    d.since_hit += dt;
-    if d.since_hit > 10000 {
-        d.since_start = 0;
-        d.sum = 0.0;
-    }
-    d.since_start += dt;
-}
-
-/// Ghidra line 4370: a positive damage record adds to the sum and restarts the hit timer.
-pub fn damage_display_hit(d: &mut DamageDisplay, damage: f32) {
-    if 0.0 < damage {
-        d.sum = damage + d.sum;
-        d.since_hit = 0;
-    }
-}
+pub use cw_sim::combat::{DamageDisplay, damage_display_hit, damage_display_tick};
 
 // ---------------------------------------------------------------------------------------------
 // The local player.
