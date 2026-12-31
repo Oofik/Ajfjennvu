@@ -251,7 +251,10 @@ pub fn map_overlay(inp: &MapOverlayInputs, names: &NameSource) -> MapOverlayFram
     // cell labels, so keep cell labels in a small side buffer and append them afterwards.
     // This halves zone-cache queries while preserving the original draw order.
     let mut cell_labels = Vec::new();
-    let mut seen = std::collections::BTreeSet::new();
+    // A 64-zone window covers at most 9 cells per axis. Use a fixed 10x10 bit grid
+    // instead of allocating BTreeSet nodes for the (at most 81) visited cells.
+    let cell_min = [(czx - 32) / 8, (czy - 32) / 8];
+    let mut seen = [[false; 10]; 10];
     for zx in czx - 32..czx + 32 {
         for zy in czy - 32..czy + 32 {
             let Some(z) = (inp.zone)(zx, zy) else { continue };
@@ -287,8 +290,10 @@ pub fn map_overlay(inp: &MapOverlayInputs, names: &NameSource) -> MapOverlayFram
                 continue;
             }
             let (cx, cy) = (zx / 8, zy / 8);
+            let (ix, iy) = ((cx - cell_min[0]) as usize, (cy - cell_min[1]) as usize);
+            debug_assert!(ix < 10 && iy < 10, "64-zone map window exceeded cell scratch grid");
             let Some(c) = (inp.cell)(cx, cy) else { continue };
-            if c.kind == 0 || c.kind == 10 || seen.contains(&(cx, cy)) {
+            if c.kind == 0 || c.kind == 10 || seen[ix][iy] {
                 continue;
             }
             let bx = zx * 256 + 128;
@@ -296,7 +301,7 @@ pub fn map_overlay(inp: &MapOverlayInputs, names: &NameSource) -> MapOverlayFram
             if !((inp.cell_falloff)(cx, cy, (bx as i64) << 16, (by as i64) << 16) > 0.0f32) {
                 continue;
             }
-            seen.insert((cx, cy));
+            seen[ix][iy] = true;
             let hz = ((inp.base_height)((c.x / 0x10000) as i32, (c.y / 0x10000) as i32) * 65536.0f32) as i64;
             let rel = [c.x - p[0] - cf[0], c.y - p[1] - cf[1], hz - p[2]];
             let Some(pos) = project(inp, rel) else { continue };
