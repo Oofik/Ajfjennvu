@@ -996,7 +996,7 @@ mod tests {
         let h = ui.hud_state.nodes.clone().unwrap();
         let c = h.plates.unwrap();
         assert_eq!(h.plate_pool[1].len(), 2);
-        let order_capacity = h.plate_order_scratch.capacity();
+        let order_capacity = ui.hud_state.nodes.as_ref().unwrap().plate_order_scratch.capacity();
         assert!(order_capacity >= 2);
         let n0 = ui.gui.nodes.len();
         apply(&mut ui, &view, &out);
