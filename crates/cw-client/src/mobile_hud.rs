@@ -17,6 +17,7 @@ struct Vertex {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TouchButton {
     Attack,
+    Pickup,
     Dodge,
     Potion,
     Skill1,
@@ -30,6 +31,7 @@ struct ControlLayout {
     stick_radius: f32,
     attack: [f32; 2],
     attack_radius: f32,
+    pickup: [f32; 2],
     actions: [[f32; 2]; 5],
     action_radius: f32,
 }
@@ -60,24 +62,33 @@ fn control_layout(width: f32, height: f32) -> ControlLayout {
         (attack[0] + x * action_radius).clamp(action_margin, w - action_margin),
         (attack[1] + y * action_radius).clamp(action_margin, h - action_margin),
     ]);
+    // Contextual pickup sits above-right of attack, clear of the five-button skill arc.
+    let pickup = [
+        (attack[0] + action_radius * 1.8).clamp(action_margin, w - action_margin),
+        (attack[1] - attack_radius * 1.6).clamp(action_margin, h - action_margin),
+    ];
     ControlLayout {
         stick: [w * 0.15, h * 0.805],
         stick_radius: (w * 0.115).min(h * 0.07).max(1.0),
         attack,
         attack_radius,
+        pickup,
         actions,
         action_radius,
     }
 }
 
 /// Map a viewport-pixel touch to the same circles that the overlay draws.
-pub fn touch_button_at(x: f64, y: f64, width: f64, height: f64) -> Option<TouchButton> {
+pub fn touch_button_at(x: f64, y: f64, width: f64, height: f64, pickup_visible: bool) -> Option<TouchButton> {
     let l = control_layout(width as f32, height as f32);
     let near = |center: [f32; 2], radius: f32| {
         let dx = x as f32 - center[0];
         let dy = y as f32 - center[1];
         dx * dx + dy * dy <= radius * radius
     };
+    if pickup_visible && near(l.pickup, l.action_radius) {
+        return Some(TouchButton::Pickup);
+    }
     for (index, center) in l.actions.iter().enumerate() {
         if near(*center, l.action_radius) {
             return Some(match index {
@@ -92,57 +103,14 @@ pub fn touch_button_at(x: f64, y: f64, width: f64, height: f64) -> Option<TouchB
     near(l.attack, l.attack_radius).then_some(TouchButton::Attack)
 }
 
-fn place_scaled(gui: &mut cw_ui::widget::Gui, node: usize, center: [f32; 2], scale: f32) {
-    let pivot = gui.nodes[node].pivot;
-    gui.nodes[node].translation = glam::Vec2::new(center[0] - pivot.x, center[1] - pivot.y);
-    let mut deformation = glam::Mat4::IDENTITY.to_cols_array();
-    deformation[0] = scale;
-    deformation[5] = scale;
-    gui.nodes[node].deformation = deformation;
-    gui.nodes[node].deform_dirty = true;
-    gui.nodes[node].visible = true;
-}
-
-/// Reposition the already-loaded quick-slot nodes, preserving their original data3.db textures.
-/// Slot 0/1 are M1/M2; the five small targets are Dodge, Q/potion, and skill keys 1/2/3.
-pub fn layout_game_ui(ui: &mut crate::ui::GameUi, screen: [f32; 2]) {
-    let l = control_layout(screen[0], screen[1]);
-    let slots = [
-        ui.m.quick_slots.get(0).copied(),
-        ui.m.quick_slots.get(1).copied(),
-        ui.m.quick_slots.get(2).copied(),
-        ui.m.quick_slots.get(3).copied(),
-        ui.m.quick_slots.get(4).copied(),
-        ui.m.quick_slots.get(5).copied(),
-        ui.m.quick_slots.get(6).copied(),
-    ];
-    let gui = &mut ui.gui;
-    if let Some(n) = slots[0] {
-        place_scaled(gui, n, [l.attack[0] - l.action_radius * 0.34, l.attack[1]], 0.86);
-    }
-    if let Some(n) = slots[1] {
-        place_scaled(gui, n, [l.attack[0] + l.action_radius * 0.34, l.attack[1]], 0.86);
-    }
-    if let Some(n) = ui.m.mobile_dodge_button {
-        place_scaled(gui, n, l.actions[0], 0.80);
-    }
-    // Potion (quick item Q), then the original skill-bar icons for keys 1, 2 and 3.
-    for (index, slot_index) in [6usize, 2, 3, 4].into_iter().enumerate() {
-        if let Some(n) = slots[slot_index] {
-            place_scaled(gui, n, l.actions[index + 1], 0.80);
-        }
-    }
-    if let Some(n) = slots[5] {
-        gui.nodes[n].visible = false;
-    }
-}
-
 #[derive(Default)]
 pub struct MobileHudOverlay {
     visible: bool,
+    pickup_visible: bool,
     stick: [i32; 2],
     cached_size: Option<(u32, u32)>,
     cached_stick: [i32; 2],
+    cached_pickup_visible: bool,
     /// Vertex range for the joystick knob, which moves without rebuilding the static HUD.
     knob_vertices: (usize, usize),
     /// Retained vertex geometry for the full mobile overlay.
@@ -158,8 +126,9 @@ pub struct MobileHudOverlay {
 }
 
 impl MobileHudOverlay {
-    pub fn set_state(&mut self, visible: bool, stick: [i32; 2]) {
+    pub fn set_state(&mut self, visible: bool, stick: [i32; 2], pickup_visible: bool) {
         self.visible = visible;
+        self.pickup_visible = visible && pickup_visible;
         self.stick = [stick[0].clamp(-32767, 32767), stick[1].clamp(-32767, 32767)];
     }
 
@@ -281,9 +250,13 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         for (center, label) in l.actions.into_iter().zip(["M3", "Q", "1", "2", "3"]) {
             mesh.button(center[0], center[1], l.action_radius, label);
         }
+        if self.pickup_visible {
+            mesh.button(l.pickup[0], l.pickup[1], l.action_radius, "PICK");
+        }
 
         self.vertices = mesh.vertices;
         self.cached_size = Some((width, height));
+        self.cached_pickup_visible = self.pickup_visible;
         self.cached_stick = [0; 2];
         self.buffer_dirty = true;
         self.knob_dirty = false;
@@ -370,6 +343,9 @@ impl MeshBuilder {
     fn glyph_rows(ch: char) -> [u8; 7] {
         match ch {
             'M' => [17, 27, 21, 21, 17, 17, 17],
+            'P' => [30, 17, 17, 30, 16, 16, 16],
+            'I' => [14, 4, 4, 4, 4, 4, 14],
+            'K' => [17, 18, 20, 24, 20, 18, 17],
             'Q' => [14, 17, 17, 17, 21, 18, 13],
             'S' => [15, 16, 16, 14, 1, 1, 30],
             'T' => [31, 4, 4, 4, 4, 4, 4],
@@ -446,7 +422,9 @@ impl OverlayPass for MobileHudOverlay {
         }
 
         self.ensure_pipeline(device, target.format);
-        if self.cached_size != Some((target.width, target.height)) {
+        if self.cached_size != Some((target.width, target.height))
+            || self.cached_pickup_visible != self.pickup_visible
+        {
             self.rebuild(target.width, target.height);
         }
         if self.cached_stick != self.stick {
@@ -517,7 +495,7 @@ mod tests {
     #[test]
     fn mobile_buttons_map_to_their_original_keys() {
         let layout = control_layout(1080.0, 2340.0);
-        let hit = |p: [f32; 2]| touch_button_at(p[0] as f64, p[1] as f64, 1080.0, 2340.0);
+        let hit = |p: [f32; 2]| touch_button_at(p[0] as f64, p[1] as f64, 1080.0, 2340.0, false);
         assert_eq!(hit(layout.attack), Some(TouchButton::Attack));
         assert_eq!(hit(layout.actions[0]), Some(TouchButton::Dodge));
         assert_eq!(hit(layout.actions[1]), Some(TouchButton::Potion));
@@ -527,9 +505,22 @@ mod tests {
     }
 
     #[test]
+    fn contextual_pickup_button_is_only_hit_tested_while_an_item_is_aimed() {
+        let layout = control_layout(1080.0, 2340.0);
+        assert_eq!(
+            touch_button_at(layout.pickup[0] as f64, layout.pickup[1] as f64, 1080.0, 2340.0, true),
+            Some(TouchButton::Pickup)
+        );
+        assert_eq!(
+            touch_button_at(layout.pickup[0] as f64, layout.pickup[1] as f64, 1080.0, 2340.0, false),
+            None
+        );
+    }
+
+    #[test]
     fn mobile_five_actions_are_hit_tested_in_the_requested_order() {
         let layout = control_layout(1080.0, 2340.0);
-        let hit = |p: [f32; 2]| touch_button_at(p[0] as f64, p[1] as f64, 1080.0, 2340.0);
+        let hit = |p: [f32; 2]| touch_button_at(p[0] as f64, p[1] as f64, 1080.0, 2340.0, false);
         assert_eq!(
             layout.actions.map(hit),
             [
@@ -583,6 +574,8 @@ mod tests {
         assert!(close(physical.attack[0] / scale, logical.attack[0]));
         assert!(close(physical.attack[1] / scale, logical.attack[1]));
         assert!(close(physical.attack_radius / scale, logical.attack_radius));
+        assert!(close(physical.pickup[0] / scale, logical.pickup[0]));
+        assert!(close(physical.pickup[1] / scale, logical.pickup[1]));
         for (a, b) in physical.actions.iter().zip(logical.actions.iter()) {
             assert!(close(a[0] / scale, b[0]));
             assert!(close(a[1] / scale, b[1]));

@@ -211,7 +211,7 @@ pub trait FrameSink {
     fn set_anti_aliasing(&mut self, _level: i32) {}
 
     /// Mobile touch controls drawn over the game scene, when gameplay is active.
-    fn set_mobile_hud(&mut self, _visible: bool, _stick: [i32; 2]) {}
+    fn set_mobile_hud(&mut self, _visible: bool, _stick: [i32; 2], _pickup_visible: bool) {}
 
 
     /// Read the next presented frame back (the port's `--shot-at`; nothing by default).
@@ -392,8 +392,6 @@ pub struct Controller {
     creature_inputs_scratch: Vec<CreatureInput>,
     /// Per-frame creature records for the world map/minimap, retaining vector capacity.
     map_creatures_scratch: Vec<cw_render::map::MapCreature>,
-    /// Viewport used for the last mobile quick-slot layout.
-    mobile_hud_screen: Option<[i32; 2]>,
     /// Zones the tick changed, to mark for remeshing after the world lock is released.
     dirty_zones: std::collections::BTreeSet<(i32, i32)>,
     /// The join asked for every chunk to be remeshed.
@@ -632,7 +630,6 @@ impl Controller {
             frame_scratch: cw_render::frame::FrameCommands::default(),
             creature_inputs_scratch: Vec::new(),
             map_creatures_scratch: Vec::new(),
-            mobile_hud_screen: None,
             dirty_zones: std::collections::BTreeSet::new(),
             remesh_all: false,
             map_state: cw_render::map::MapState::default(),
@@ -2601,11 +2598,6 @@ impl Controller {
         if self.scene.mode == FrameMode::World {
             let g = self.ui.m.gui_root;
             self.ui.set_visible(g, pieces.gui.hud);
-        }
-        #[cfg(target_os = "android")]
-        if pieces.hud_visible && self.mobile_hud_screen != Some(self.screen) {
-            crate::mobile_hud::layout_game_ui(&mut self.ui, [self.screen[0] as f32, self.screen[1] as f32]);
-            self.mobile_hud_screen = Some(self.screen);
         }
         for (i, c) in self.scene.chunks.iter().enumerate() {
             if let Some(k) = self.chunk_keys.get_mut(i) {

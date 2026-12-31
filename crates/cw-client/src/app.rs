@@ -59,7 +59,7 @@ use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{DeviceEvent, DeviceId, ElementState, Ime, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::keyboard::{KeyCode, NativeKeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Window, WindowId};
 
 use crate::controller::{Controller, FrameResources, FrameSink, PARTICLE_CUBE, default_game_dir};
@@ -182,8 +182,8 @@ impl FrameSink for ExecSink {
     }
 
     #[cfg(target_os = "android")]
-    fn set_mobile_hud(&mut self, visible: bool, stick: [i32; 2]) {
-        self.mobile_hud.set_state(visible, stick);
+    fn set_mobile_hud(&mut self, visible: bool, stick: [i32; 2], pickup_visible: bool) {
+        self.mobile_hud.set_state(visible, stick, pickup_visible);
     }
 
     // Port-only debug overlay (`debug_overlay.rs`).
@@ -924,7 +924,7 @@ impl App {
             }
             #[cfg(target_os = "android")]
             {
-                sink.set_mobile_hud(!c.is_cursor_free(), c.input.left_stick);
+                sink.set_mobile_hud(!c.is_cursor_free(), c.input.left_stick, c.player.aimed_item[0] >= 0);
             }
             c.render(sink.as_mut());
             if let Some((w, h, rgba)) = sink.take_capture() {
@@ -1171,16 +1171,29 @@ impl ApplicationHandler for App {
             }
             // WM_KEYDOWN/WM_KEYUP → slots 2/3, WM_CHAR → slot 5; the DirectInput keys.
             WindowEvent::KeyboardInput { event, .. } => {
-                let PhysicalKey::Code(code) = event.physical_key else { return };
                 let down = event.state == ElementState::Pressed;
-                if let Some(d) = dik_of(code) {
+                let physical = event.physical_key;
+                let android_back = cfg!(target_os = "android")
+                    && matches!(
+                        physical,
+                        PhysicalKey::Code(KeyCode::BrowserBack)
+                            | PhysicalKey::Unidentified(NativeKeyCode::Android(4))
+                    );
+                let code = match physical {
+                    PhysicalKey::Code(code) => Some(code),
+                    PhysicalKey::Unidentified(_) => None,
+                };
+                if let Some(code) = code
+                    && let Some(d) = dik_of(code)
+                {
                     if down {
                         c.input.press(d);
                     } else {
                         c.input.release(d);
                     }
                 }
-                if let Some(v) = vk_of(code) {
+                let virtual_key = if android_back { Some(crate::input::vk::ESCAPE) } else { code.and_then(vk_of) };
+                if let Some(v) = virtual_key {
                     if down {
                         c.on_key_down(v);
                     } else {
@@ -1220,6 +1233,7 @@ impl ApplicationHandler for App {
                                     touch.location.y,
                                     f64::from(physical.0),
                                     f64::from(physical.1),
+                                    c.player.aimed_item[0] >= 0,
                                 ) {
                                     Some(crate::mobile_hud::TouchButton::Attack) => TouchRole::Attack,
                                     Some(crate::mobile_hud::TouchButton::Dodge) => TouchRole::ActionMouse(MouseButton::Middle),
@@ -1227,6 +1241,7 @@ impl ApplicationHandler for App {
                                     Some(crate::mobile_hud::TouchButton::Skill1) => TouchRole::ActionKey(dik::KEY_1),
                                     Some(crate::mobile_hud::TouchButton::Skill2) => TouchRole::ActionKey(dik::KEY_2),
                                     Some(crate::mobile_hud::TouchButton::Skill3) => TouchRole::ActionKey(dik::KEY_3),
+                                    Some(crate::mobile_hud::TouchButton::Pickup) => TouchRole::ActionKey(dik::E),
                                     None if p[0] < logical_width * 0.44 => TouchRole::MoveStick,
                                     None => TouchRole::Look,
                                 }
