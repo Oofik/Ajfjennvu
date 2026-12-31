@@ -247,45 +247,42 @@ pub fn map_overlay(inp: &MapOverlayInputs, names: &NameSource) -> MapOverlayFram
     let czx = (((p[0] + cf[0]) / 0x10000) as i32) / 256;
     let czy = (((p[1] + cf[1]) / 0x10000) as i32) / 256;
 
-    // Part 1: site labels.
-    if inp.zoom > 2.0f32 {
-        for zx in czx - 32..czx + 32 {
-            for zy in czy - 32..czy + 32 {
-                let Some(z) = (inp.zone)(zx, zy) else { continue };
-                if z.kind == 0 || !z.visited {
-                    continue;
-                }
-                let bx = zx * 256 + 128;
-                let by = zy * 256 + 128;
-                let hz = ((inp.base_height)(bx, by) * 65536.0f32) as i64;
-                let rel = [((bx as i64) << 16) - p[0] - cf[0], ((by as i64) << 16) - p[1] - cf[1], hz - p[2] - cf[2]];
-                let Some(pos) = project(inp, rel) else { continue };
-                let teleport = if z.kind == 4 && inp.teleport_mode {
-                    let marked = (inp.teleport_marked)(zx, zy);
-                    let [cx, cy] = inp.cursor;
-                    let hovered = pos[0] - 100.0f32 <= cx && cx < pos[0] + 100.0f32 && pos[1] - 20.0f32 <= cy && cy < pos[1] + 10.0f32;
-                    if hovered {
-                        out.hovered_zone = Some((zx, zy));
-                    }
-                    Some((marked, hovered))
-                } else {
-                    None
-                };
-                let color = site_color(z.kind, z.level, inp.player_level, teleport);
-                let text = match inp.site_name {
-                    Some(f) => f(zx, zy),
-                    None => crate::names::site_name(names.text, names.seeds, &z.record(), bx, by),
-                };
-                out.labels.push(MapLabel { text, position: pos, size: 10.0, color, outline: 3.0 });
-            }
-        }
-    }
-
-    // Part 2: cell labels, once per cell.
+    // Walk the 64x64 zone window once. The original renders all site labels before all
+    // cell labels, so keep cell labels in a small side buffer and append them afterwards.
+    // This halves zone-cache queries while preserving the original draw order.
+    let mut cell_labels = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     for zx in czx - 32..czx + 32 {
         for zy in czy - 32..czy + 32 {
             let Some(z) = (inp.zone)(zx, zy) else { continue };
+            if z.visited && inp.zoom > 2.0f32 && z.kind != 0 {
+                let bx = zx * 256 + 128;
+                let by = zy * 256 + 128;
+                let hz = ((inp.base_height)(bx, by) * 65536.0f32) as i64;
+                let rel = [((bx as i64) << 16) - p[0] - cf[0], ((by as i64) << 16) - p[1] - cf[1], hz - p[2] - cf[2]];
+                if let Some(pos) = project(inp, rel) {
+                    let teleport = if z.kind == 4 && inp.teleport_mode {
+                        let marked = (inp.teleport_marked)(zx, zy);
+                        let [cx, cy] = inp.cursor;
+                        let hovered = pos[0] - 100.0f32 <= cx && cx < pos[0] + 100.0f32 && pos[1] - 20.0f32 <= cy && cy < pos[1] + 10.0f32;
+                        if hovered {
+                            out.hovered_zone = Some((zx, zy));
+                        }
+                        Some((marked, hovered))
+                    } else {
+                        None
+                    };
+                    let color = site_color(z.kind, z.level, inp.player_level, teleport);
+                    let text = match inp.site_name {
+                        Some(f) => f(zx, zy),
+                        None => crate::names::site_name(names.text, names.seeds, &z.record(), bx, by),
+                    };
+                    out.labels.push(MapLabel { text, position: pos, size: 10.0, color, outline: 3.0 });
+                }
+            }
+
+            // Cell labels are considered for every visited zone, but emitted at most once
+            // per cell at the first zone whose centre has a positive falloff value.
             if !z.visited {
                 continue;
             }
@@ -308,9 +305,10 @@ pub fn map_overlay(inp: &MapOverlayInputs, names: &NameSource) -> MapOverlayFram
                 Some(f) => f(cx, cy),
                 None => crate::names::cell_name(names.text, c.kind, c.variant, c.id),
             };
-            out.labels.push(MapLabel { text, position: pos, size: 12.0, color, outline: 3.0 });
+            cell_labels.push(MapLabel { text, position: pos, size: 12.0, color, outline: 3.0 });
         }
     }
+    out.labels.extend(cell_labels);
     out
 }
 

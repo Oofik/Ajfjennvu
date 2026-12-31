@@ -610,6 +610,41 @@ mod tests {
     }
 
     #[test]
+    fn confirmed_local_damage_is_saved_for_floating_combat_text() {
+        let (mut w, mut entities, mut states) = target_parts();
+        let mut target = EntityData::new_creature();
+        wf32(&mut target.0, 0x15c, 100.0);
+        entities.insert(9, target);
+        states.insert(9, CreatureState::default());
+
+        let (mut proj, mut i8, mut dirty) = (Vec::new(), BTreeMap::new(), BTreeSet::new());
+        let mut t = Target {
+            world: &mut w,
+            entities: &mut entities,
+            states: &mut states,
+            projectiles: &mut proj,
+            items8: &mut i8,
+            dirty_zones: &mut dirty,
+            local: 1,
+            text: None,
+        };
+        let mut raw = [0u8; 0x48];
+        raw[0..8].copy_from_slice(&1i64.to_le_bytes()); // local attacker
+        raw[8..16].copy_from_slice(&9i64.to_le_bytes()); // remote creature
+        raw[0x10..0x14].copy_from_slice(&42.0f32.to_le_bytes());
+        let mut out = ServerUpdate::default();
+
+        other_hits(&mut t, vec![Hit(raw)], &mut out);
+        drop(t);
+
+        // The server-confirmed hit is local-only (not relayed), but the target's
+        // display accumulator must retain the damage until the HUD projects it.
+        assert!(out.hits.is_empty());
+        assert_eq!(states[&9].damage_display.sum, 42.0);
+        assert_eq!(states[&9].damage_display.since_hit, 0);
+    }
+
+    #[test]
     fn hits_on_the_local_player() {
         let (mut w, mut entities, mut states) = target_parts();
         wf32(&mut entities.get_mut(&1).unwrap().0, 0x15c, 100.0);

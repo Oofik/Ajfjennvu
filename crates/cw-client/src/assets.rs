@@ -37,6 +37,8 @@ pub struct AssetState {
     /// The glyph atlas and the version last handed to the sink.
     atlas: GlyphAtlas,
     atlas_sent: u64,
+    /// Reused per-frame GUI input maps; keeping the widget vectors avoids frame allocations.
+    gui_view: GuiView,
     /// This frame's GUI stream.
     vertices: Vec<GuiVertex>,
     indices: Vec<u32>,
@@ -107,8 +109,8 @@ fn texture_rgba(t: &cw_ui::loader::Texture) -> Option<Vec<u8>> {
 /// The start menu's and the system menu's text calls (`StartMenuWidget` 0x00583320,
 /// `SystemWidget` 0x00587710): per item an outline pass (white, black stroke of the item's
 /// outline width) and a fill pass (the item colour), `resource1.dat`, centred, pixel-snapped.
-fn menu_texts(items: &[MenuItem]) -> Vec<WidgetText> {
-    let mut out = Vec::new();
+fn menu_texts(items: &[MenuItem], out: &mut Vec<WidgetText>) {
+    out.clear();
     for it in items {
         let text: Vec<u16> = it.text.encode_utf16().collect();
         let style = |stroke: f32| TextStyle {
@@ -137,7 +139,6 @@ fn menu_texts(items: &[MenuItem]) -> Vec<WidgetText> {
             stroke_color: [0.0; 4],
         });
     }
-    out
 }
 
 /// `Engine::render` 0x00650980 (called at 0x004bb07b) over the widget tree and the loaded
@@ -164,17 +165,29 @@ pub fn gui_frame(c: &Controller, s: &mut AssetState) -> Vec<GuiCommand> {
         [bw, bh] if bw > 0 && bh > 0 => (bw, bh, c.pixel_scale),
         _ => (c.screen[0].max(1) as u32, c.screen[1].max(1) as u32, 1.0),
     };
-    let mut view = GuiView { width: w, height: h, scale, time_ms: c.game.engine_time_ms, ..GuiView::default() };
+    let mut view = std::mem::take(&mut s.gui_view);
+    view.width = w;
+    view.height = h;
+    view.scale = scale;
+    view.time_ms = c.game.engine_time_ms;
+    // Keep each widget's backing Vec capacity while discarding last frame's draw calls.
+    for calls in view.widget_texts.values_mut() {
+        calls.clear();
+    }
+    for rects in view.widget_rects.values_mut() {
+        rects.clear();
+    }
+    view.visibility.clear();
     // The game widgets' slot-1 text (the same computation `GameUi::frame` did this frame).
     if ui.visible(ui.m.start_menu_node) && let Some(wd) = ui.m.start_menu {
         let mut st = ui.start_menu;
         let items = start_menu::start_menu_update(&mut st, ui.local_cursor(Some(wd)), ui.gui.width(wd));
-        view.widget_texts.insert(wd, menu_texts(&items));
+        menu_texts(&items, view.widget_texts.entry(wd).or_default());
     }
     if ui.visible(ui.m.system_panel) && let Some(wd) = ui.m.system {
         let mut st = ui.system_menu_state;
         let items = start_menu::system_menu_update(&mut st, ui.local_cursor(Some(wd)), ui.gui.width(wd));
-        view.widget_texts.insert(wd, menu_texts(&items));
+        menu_texts(&items, view.widget_texts.entry(wd).or_default());
     }
     crate::ui::present::widget_texts(&c.ui, &c.game, &c.ui_out, &mut view.widget_texts);
     crate::ui::present_panels::widget_rects(&c.ui, &c.ui_out, &mut view.widget_rects);
@@ -198,6 +211,7 @@ pub fn gui_frame(c: &Controller, s: &mut AssetState) -> Vec<GuiCommand> {
     s.viewport = [w, h];
     s.vertices = f.vertices;
     s.indices = f.indices;
+    s.gui_view = view;
     f.commands
 }
 

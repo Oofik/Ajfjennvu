@@ -1108,6 +1108,13 @@ impl ApplicationHandler for App {
                     el.set_control_flow(if f { ControlFlow::Poll } else { ControlFlow::Wait });
                 }
                 if !f {
+                    // A UI shortcut is delivered through the virtual-key path rather than
+                    // InputState; release it explicitly if Android backgrounds mid-touch.
+                    for touch in self.touches.values() {
+                        if let TouchRole::UiKey(key) = touch.role {
+                            c.on_key_up(key);
+                        }
+                    }
                     self.touches.clear();
                     #[cfg(target_os = "android")]
                     {
@@ -1209,8 +1216,8 @@ impl ApplicationHandler for App {
                 }
             }
             // Touch controls: menus use a tap-to-click pointer; in-world play uses a
-            // left virtual stick, right-side camera drag, a tap/hold attack button, and
-            // the four action buttons. The combat hit-test uses physical viewport pixels;
+            // left virtual stick, right-side camera drag, tap/hold attack, five skill actions,
+            // native menu/map shortcuts and contextual pickup. Hit tests use physical pixels;
             // pointer and joystick motion remain in the GUI's logical pixel space.
             WindowEvent::Touch(touch) => {
                 let physical = self.window.as_ref().map_or((1u32, 1u32), |w| {
