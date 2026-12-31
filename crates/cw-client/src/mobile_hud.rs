@@ -21,6 +21,12 @@ pub enum TouchButton {
     Menu,
     /// Toggle the original full-screen map (native M handler).
     Map,
+    /// Open the original skills panel.
+    Skills,
+    /// Open the original inventory panel.
+    Inventory,
+    /// Open the original crafting panel.
+    Crafting,
     Pickup,
     Dodge,
     Potion,
@@ -38,6 +44,9 @@ struct ControlLayout {
     pickup: [f32; 2],
     menu: [f32; 2],
     map: [f32; 2],
+    skills: [f32; 2],
+    inventory: [f32; 2],
+    crafting: [f32; 2],
     utility_radius: f32,
     actions: [[f32; 2]; 5],
     action_radius: f32,
@@ -86,6 +95,9 @@ fn control_layout(width: f32, height: f32) -> ControlLayout {
         pickup,
         menu: [utility_radius * 1.6, utility_radius * 1.8],
         map: [utility_radius * 4.7, utility_radius * 1.8],
+        skills: [utility_radius * 7.8, utility_radius * 1.8],
+        inventory: [utility_radius * 10.9, utility_radius * 1.8],
+        crafting: [utility_radius * 14.0, utility_radius * 1.8],
         utility_radius,
         actions,
         action_radius,
@@ -105,6 +117,15 @@ pub fn touch_button_at(x: f64, y: f64, width: f64, height: f64, pickup_visible: 
     }
     if near(l.map, l.utility_radius) {
         return Some(TouchButton::Map);
+    }
+    if near(l.skills, l.utility_radius) {
+        return Some(TouchButton::Skills);
+    }
+    if near(l.inventory, l.utility_radius) {
+        return Some(TouchButton::Inventory);
+    }
+    if near(l.crafting, l.utility_radius) {
+        return Some(TouchButton::Crafting);
     }
     if pickup_visible && near(l.pickup, l.action_radius) {
         return Some(TouchButton::Pickup);
@@ -266,6 +287,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         // Native UI shortcuts. Escape opens the original menu bar; M opens the original map.
         mesh.button(l.menu[0], l.menu[1], l.utility_radius, "ESC");
         mesh.button(l.map[0], l.map[1], l.utility_radius, "M");
+        mesh.button(l.skills[0], l.skills[1], l.utility_radius, "SKL");
+        mesh.button(l.inventory[0], l.inventory[1], l.utility_radius, "INV");
+        mesh.button(l.crafting[0], l.crafting[1], l.utility_radius, "CRAFT");
 
         // White, translucent glass buttons with compact keyboard legends. The large
         // target maps to the original left/right mouse attack actions; the five small targets
@@ -377,6 +401,14 @@ impl MeshBuilder {
             'D' => [30, 17, 17, 17, 17, 17, 30],
             'X' => [17, 17, 10, 4, 10, 17, 17],
             'E' => [31, 16, 16, 30, 16, 16, 31],
+            'A' => [14, 17, 17, 31, 17, 17, 17],
+            'B' => [30, 17, 17, 30, 17, 17, 30],
+            'F' => [31, 16, 16, 30, 16, 16, 16],
+            'G' => [14, 17, 16, 23, 17, 17, 15],
+            'L' => [16, 16, 16, 16, 16, 16, 31],
+            'N' => [17, 25, 25, 21, 19, 19, 17],
+            'R' => [30, 17, 17, 30, 20, 18, 17],
+            'V' => [17, 17, 17, 17, 17, 10, 4],
             '0' => [14, 17, 19, 21, 25, 17, 14],
             '1' => [4, 12, 4, 4, 4, 4, 14],
             '2' => [14, 17, 1, 2, 4, 8, 31],
@@ -528,9 +560,26 @@ mod tests {
                 touch_button_at(layout.map[0] as f64, layout.map[1] as f64, width as f64, height as f64, false),
                 Some(TouchButton::Map)
             );
-            let separation = ((layout.map[0] - layout.menu[0]).powi(2)
-                + (layout.map[1] - layout.menu[1]).powi(2)).sqrt();
-            assert!(separation > layout.utility_radius * 2.0);
+            assert_eq!(
+                touch_button_at(layout.skills[0] as f64, layout.skills[1] as f64, width as f64, height as f64, false),
+                Some(TouchButton::Skills)
+            );
+            assert_eq!(
+                touch_button_at(layout.inventory[0] as f64, layout.inventory[1] as f64, width as f64, height as f64, false),
+                Some(TouchButton::Inventory)
+            );
+            assert_eq!(
+                touch_button_at(layout.crafting[0] as f64, layout.crafting[1] as f64, width as f64, height as f64, false),
+                Some(TouchButton::Crafting)
+            );
+            let buttons = [layout.menu, layout.map, layout.skills, layout.inventory, layout.crafting];
+            for i in 0..buttons.len() {
+                for j in i + 1..buttons.len() {
+                    let separation = ((buttons[i][0] - buttons[j][0]).powi(2)
+                        + (buttons[i][1] - buttons[j][1]).powi(2)).sqrt();
+                    assert!(separation > layout.utility_radius * 2.0);
+                }
+            }
         }
     }
 
