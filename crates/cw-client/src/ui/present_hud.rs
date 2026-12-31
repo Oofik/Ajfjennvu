@@ -769,8 +769,13 @@ pub fn widget_texts(ui: &GameUi, game: &GameView, out: &FrameOutput, texts: &mut
         }
     }
     // The original textFX root (+0x800750): floating damage numbers above hit creatures.
-    if let Some(w) = ui.m.text_fx_widget {
-        let mut v = Vec::with_capacity(out.combat_texts.len() * 2);
+    if !out.combat_texts.is_empty()
+        && let Some(w) = ui.m.text_fx_widget
+    {
+        // Append directly into the GUI frame's retained per-widget vector; avoid a fresh
+        // temporary Vec allocation for every combat-text frame.
+        let v = texts.entry(w).or_default();
+        v.reserve(out.combat_texts.len() * 2);
         for d in &out.combat_texts {
             let align = cw_ui::font::align::H_CENTER;
             let outline = style(18.0, 2.0, 0.0, align, 0.0);
@@ -778,23 +783,22 @@ pub fn widget_texts(ui: &GameUi, game: &GameView, out: &FrameOutput, texts: &mut
             v.push(text_call(&d.text, d.position, outline, [0.0; 4], [0.0, 0.0, 0.0, d.alpha]));
             v.push(text_call(&d.text, d.position, fill, [1.0, 0.86, 0.32, d.alpha], [0.0; 4]));
         }
-        if !v.is_empty() {
-            texts.entry(w).or_default().extend(v);
-        }
     }
     // The full-map overlay widget (+0x8008a4): each native label is drawn twice,
     // first white with the black width-3 outline, then in its site/cell colour.
-    if let (Some(w), Some(map)) = (ui.m.map_overlay_widget, out.map_overlay.as_ref()) {
-        let mut v = Vec::with_capacity(map.labels.len() * 2);
+    if let (Some(w), Some(map)) = (ui.m.map_overlay_widget, out.map_overlay.as_ref())
+        && !map.labels.is_empty()
+    {
+        // The map labels can number in the hundreds. Reuse this widget's retained draw-call
+        // vector instead of allocating and extending a new temporary Vec on every map frame.
+        let v = texts.entry(w).or_default();
+        v.reserve(map.labels.len() * 2);
         for label in &map.labels {
             let align = cw_ui::font::align::H_CENTER;
             let outline = style(label.size, label.outline, 0.0, align, 0.0);
             let fill = style(label.size, 0.0, 0.0, align, 0.0);
             v.push(text_call(&label.text, label.position, outline, [1.0; 4], [0.0, 0.0, 0.0, 1.0]));
             v.push(text_call(&label.text, label.position, fill, label.color, [0.0; 4]));
-        }
-        if !v.is_empty() {
-            texts.entry(w).or_default().extend(v);
         }
     }
     // SpeechWidget 0x004e5f90: the answer options (white with a black outline of 3, then
