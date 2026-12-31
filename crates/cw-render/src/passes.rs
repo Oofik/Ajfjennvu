@@ -1588,7 +1588,11 @@ impl Builder {
         let ctx = crate::map::MapContext { state: self.state, uniforms: self.uniforms.clone(), draw: self.draw.clone() };
         let draws = crate::map::map_draws(&view, scene, &ctx, &mut self.out.uniforms);
         let (state, uniforms) = crate::map::map_exit(&ctx, &draws);
-        self.out.passes.last_mut().expect("map outside a pass").draws.extend(draws);
+        // Like `emit`, map draws must be attached to the active pass, not the
+        // last retained slot in `FrameCommands`. The output is recycled between frames;
+        // after a world frame that last slot can be HudModels while Minimap is active.
+        let pass_index = self.pass_cursor.checked_sub(1).expect("map outside a pass");
+        self.out.passes.get_mut(pass_index).expect("map outside a pass").draws.extend(draws);
         self.set(|s| *s = state);
         self.uniforms = uniforms;
         self.uniforms_dirty = true;
@@ -2759,6 +2763,72 @@ mod tests {
         // The map screen uses the fixed gradient pitch 90.
         let u = &f.uniforms[f.pass(PassKind::Sky).unwrap().draws[0].uniforms];
         assert!((u.fog_gradient_translation - (90.0 - 80.0) / -30.0).abs() < 1e-6);
+    }
+
+    struct FlatMapWorld;
+    impl crate::map::MapWorld for FlatMapWorld {
+        fn nearest_climate_region(&self, _: i32, _: i32) -> (i32, i32) { (-1, -1) }
+        fn cell(&self, _: i32, _: i32) -> Option<crate::map::MapCell> { None }
+        fn region_cells(&self, _: i32, _: i32) -> Option<Vec<crate::map::MapCell>> { None }
+    }
+
+    #[test]
+    fn recycled_pass_storage_keeps_minimap_and_full_map_draws_in_the_active_pass() {
+        let flat_world = FlatWorld;
+        let mut tiles = crate::map::MapTiles::new();
+        assert!(tiles.ensure_record(0, 0));
+        let size = [32, 32, 1];
+        let voxels = vec![[180, 190, 200]; 32 * 32];
+        let mesh = crate::map::mesh_tile_voxels(size, &voxels);
+        let model = tiles.set_zone_tile(0, 0, size, voxels, mesh).unwrap();
+        {
+            let zone = tiles.entry_mut(0, 0).unwrap();
+            zone.base_z = 6;
+            zone.fade = 0;
+            zone.flags |= 1;
+        }
+        let models = crate::map::MapModels::default();
+        let state = crate::map::MapState::default();
+        let map_world = FlatMapWorld;
+        let make_map_scene = || crate::map::MapScene {
+            tiles: &tiles,
+            models: &models,
+            world: &map_world,
+            creatures: &[],
+            player_position: [0; 3],
+            state: &state,
+        };
+
+        // Prime the retained pass vector with a regular world frame. This reproduces the
+        // Android controller's frame_scratch reuse rather than testing only a fresh Vec.
+        let previous = build_frame(&inputs(&flat_world));
+        let mut world = inputs(&flat_world);
+        world.hud_visible = true;
+        world.map = Some(make_map_scene());
+        let minimap = build_frame_with_output(&world, previous);
+        let minimap_pass = minimap.pass(PassKind::Minimap).expect("minimap pass");
+        assert!(
+            minimap_pass.draws.iter().any(|d| {
+                d.origin == crate::map::ORIGIN_ZONE_TILE
+                    && matches!(&d.geometry, Geometry::Model { model: found } if *found == model)
+            }),
+            "minimap map draw must be in the active Minimap pass"
+        );
+
+        // Reuse the same output through the map-screen transition. The full-map geometry
+        // must stay in MapScreen rather than a stale trailing slot or the following HUD pass.
+        let mut full = inputs(&flat_world);
+        full.mode = FrameMode::MapScreen;
+        full.map = Some(make_map_scene());
+        let full_map = build_frame_with_output(&full, minimap);
+        let map_pass = full_map.pass(PassKind::MapScreen).expect("full map pass");
+        assert!(
+            map_pass.draws.iter().any(|d| {
+                d.origin == crate::map::ORIGIN_ZONE_TILE
+                    && matches!(&d.geometry, Geometry::Model { model: found } if *found == model)
+            }),
+            "full map draw must be in the active MapScreen pass"
+        );
     }
 
     #[test]
