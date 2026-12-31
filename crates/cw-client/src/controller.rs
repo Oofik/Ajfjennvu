@@ -1802,8 +1802,12 @@ impl Controller {
         let text_db = self.ui.text.clone();
         let out = {
             let screen = [self.screen[0], self.screen[1]];
-            let player_e = nw.entities.get(&id).cloned().unwrap_or_else(fresh_player_entity);
-            let player_pos = scene::entity_pos(&player_e);
+            // Borrow the live player entity. Construct a fallback only for the unusual
+            // missing-player case; the normal frame path no longer clones EntityData.
+            let player_entry = nw.entities.get(&id);
+            let fallback_player = player_entry.is_none().then(fresh_player_entity);
+            let player_e = player_entry.or(fallback_player.as_ref()).expect("fallback player entity");
+            let player_pos = scene::entity_pos(player_e);
             let st = nw.states.get(&id);
             let (guard, haste) = cw_sim::util::guard_haste(&nw.states, id);
             // 0x004911e3: the pet `World::findEntity(creature+0x11c8)`.
@@ -1812,7 +1816,7 @@ impl Controller {
             let party: Vec<&EntityData> = nw.entities.iter().filter(|(k, e)| **k != id && e.0[0x50] == 0).map(|(_, e)| e).collect();
             let manacube_animating = self.plx_animating(self.ui.m.manacube_bar);
             let hud = ui::hud::HudInputs {
-                player: &player_e,
+                player: player_e,
                 stamina,
                 guard,
                 riding_stamina: st.map_or(0.0, |s| s.riding.ride_stamina),
@@ -1887,7 +1891,7 @@ impl Controller {
             let plates = ui::PlateSet {
                 inputs: ui::target::PlateInputs {
                     player_id: id,
-                    player: &player_e,
+                    player: player_e,
                     show_all: self.ui.flag_8007b4,
                     origin: self.player.camera.origin,
                     view: &self.player.camera.view_shake,

@@ -1977,13 +1977,12 @@ impl LocalPlayer {
         if !entities.contains_key(&id) {
             return;
         }
-        // 0x00491f16: the quick items and Q.
+        // 0x00491f16: the quick items and Q. Mutate the live entries directly; cloning and
+        // reinserting the fixed-size entity and inventory state every frame served no purpose.
         {
-            let mut e = entities[&id].clone();
-            let mut st = states.get(&id).cloned().unwrap_or_default();
-            ia::quick_use_q(self, &mut e, &mut st, f.input, f.ui);
-            entities.insert(id, e);
-            states.insert(id, st);
+            let e = entities.get_mut(&id).expect("local player entity");
+            let st = states.entry(id).or_default();
+            ia::quick_use_q(self, e, st, f.input, f.ui);
         }
         // 0x00493b0f: the combo, level and XP display.
         self.xp_display(&entities[&id]);
@@ -1997,9 +1996,9 @@ impl LocalPlayer {
         ia::r_key(self, world, entities, states, f.input);
         // 0x004975c1..0x00497723: E and T.
         {
-            let e = entities[&id].clone();
-            let st = states.get(&id).cloned().unwrap_or_default();
-            ia::e_key(self, world, &e, &st, f.input);
+            let e = entities.get(&id).expect("local player entity");
+            let st = states.entry(id).or_default();
+            ia::e_key(self, world, e, st, f.input);
         }
         ia::t_key(self, f.input);
         // 0x00497723: the acceleration restarts (or the glide steers).
@@ -2012,12 +2011,14 @@ impl LocalPlayer {
         ia::quick_menu_prelude(self, f.input);
         let (guard, haste) = cw_sim::util::guard_haste(states, id);
         if !ia::build_r(self, f.input) {
-            let mut e = entities[&id].clone();
-            let mut st = states.get(&id).cloned().unwrap_or_default();
-            if ia::quick_menu(self, &mut e, &mut st, f.input, f.dt) {
-                entities.insert(id, e);
-                states.insert(id, st);
-            } else {
+            // A closed quick menu returns false before touching either live entry; an open
+            // quick menu consumes the frame and mutates them in place. Avoid clone/insert churn.
+            let consumed = {
+                let e = entities.get_mut(&id).expect("local player entity");
+                let st = states.entry(id).or_default();
+                ia::quick_menu(self, e, st, f.input, f.dt)
+            };
+            if !consumed {
                 self.movement(world, entities, states, f.input, f.ui, f.dt, (guard, haste));
             }
         }
@@ -2049,8 +2050,8 @@ impl LocalPlayer {
         }
         // 0x0049c2e6: the camera follows and the matrices are rebuilt.
         let step = states.get(&id).map_or(0.0, |s| s.step_offset);
-        let e = entities[&id].clone();
-        self.camera.place(world, &e, step, f.ui, f.dt, f.world_ms);
+        let e = entities.get(&id).expect("local player entity");
+        self.camera.place(world, e, step, f.ui, f.dt, f.world_ms);
     }
 }
 
