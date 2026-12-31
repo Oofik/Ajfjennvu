@@ -768,6 +768,20 @@ pub fn widget_texts(ui: &GameUi, game: &GameView, out: &FrameOutput, texts: &mut
             texts.entry(w).or_default().extend(v);
         }
     }
+    // The original textFX root (+0x800750): floating damage numbers above hit creatures.
+    if let Some(w) = ui.m.text_fx_widget {
+        let mut v = Vec::with_capacity(out.combat_texts.len() * 2);
+        for d in &out.combat_texts {
+            let align = cw_ui::font::align::H_CENTER;
+            let outline = style(18.0, 2.0, 0.0, align, 0.0);
+            let fill = style(18.0, 0.0, 0.0, align, 0.0);
+            v.push(text_call(&d.text, d.position, outline, [0.0; 4], [0.0, 0.0, 0.0, d.alpha]));
+            v.push(text_call(&d.text, d.position, fill, [1.0, 0.86, 0.32, d.alpha], [0.0; 4]));
+        }
+        if !v.is_empty() {
+            texts.entry(w).or_default().extend(v);
+        }
+    }
     // SpeechWidget 0x004e5f90: the answer options (white with a black outline of 3, then
     // white or cyan (0, 1, 1, 1) without stroke).
     if let Some(w) = ui.m.speech {

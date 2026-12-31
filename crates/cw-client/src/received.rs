@@ -470,6 +470,7 @@ pub fn local_hits(t: &mut Target<'_>, hits: &[cw_net::packet::Hit], out: &mut Se
             out.passives.extend(recs);
         } else if f32_at(&e.0, 0x15c) > 0.0f32 {
             if dmg > 0.0f32 {
+                cw_sim::combat::damage_display_hit(&mut st.damage_display, dmg);
                 let x = dmg * 0.25f32;
                 let level = i32_at(&e.0, 0x180).wrapping_sub(1);
                 let y = level as f32 * 0.25f32;
@@ -510,7 +511,21 @@ pub fn shoots(t: &mut Target<'_>, shoots: &[cw_net::packet::Shoot]) {
 /// 0x00490409: hits of other creatures go onto the output hits (0x00486290).
 pub fn other_hits(t: &mut Target<'_>, hits: Vec<cw_net::packet::Hit>, out: &mut ServerUpdate) {
     for h in hits {
-        if i64_at(&h.0, 0) != t.local {
+        let attacker = i64_at(&h.0, 0);
+        let target = i64_at(&h.0, 8);
+        let damage = f32_at(&h.0, 0x10);
+        let hit_type = h.0[0x45];
+        if attacker != t.local {
+            // Local-player hits are counted by `local_hits`; the remaining relayed records
+            // can update a visible creature's accumulator here. Guard, mana-shield and
+            // absorbed hits do not subtract HP and are intentionally excluded.
+            if target != t.local
+                && damage > 0.0
+                && !matches!(hit_type, 1 | 3 | 4 | 5)
+                && t.entities.contains_key(&target)
+            {
+                cw_sim::combat::damage_display_hit(&mut t.states.entry(target).or_default().damage_display, damage);
+            }
             out.hits.push(h);
         }
     }

@@ -31,6 +31,35 @@ fn equipment(e: &EntityData, slot: usize) -> &[u8] {
 /// +4 and a duration in milliseconds at +8.
 pub type Buff = [u8; 0x18];
 
+/// Recent damage accumulated for a creature. The ten-second reset matches the original
+/// creature counters; the client presents the value briefly after the most recent hit.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct DamageDisplay {
+    pub sum: f32,
+    pub since_start: i32,
+    pub since_hit: i32,
+}
+
+pub fn damage_display_tick(display: &mut DamageDisplay, dt: i32) {
+    let dt = dt.max(0);
+    display.since_hit = display.since_hit.saturating_add(dt);
+    if display.since_hit > 10_000 {
+        display.since_start = 0;
+        display.sum = 0.0;
+    }
+    display.since_start = display.since_start.saturating_add(dt);
+}
+
+pub fn damage_display_hit(display: &mut DamageDisplay, damage: f32) {
+    if 0.0 < damage {
+        if display.sum == 0.0 {
+            display.since_start = 0;
+        }
+        display.sum += damage;
+        display.since_hit = 0;
+    }
+}
+
 /// What the original keeps on `cube::Creature` outside the entity block and the tick reads or
 /// writes in combat.
 #[derive(Debug, Clone, Default)]
@@ -39,6 +68,8 @@ pub struct CreatureState {
     pub threat: BTreeMap<i64, f32>,
     /// `+0x13ac`: hits landed by target id.
     pub hits_landed: BTreeMap<i64, f32>,
+    /// `+0x13c8..+0x13d0`: recent damage shown by the client HUD.
+    pub damage_display: DamageDisplay,
     /// `+0x1190`: the guard that damage wears down.
     pub block: f32,
     /// `+0x11d0`: the last creature fought.
@@ -652,6 +683,7 @@ pub fn apply_hit(world: &mut World, entities: &mut BTreeMap<i64, EntityData>, st
             } else {
                 let can = damageable(&entities[&tid]) && (aid == 0 || entities.get(&aid).is_none_or(damageable));
                 if can {
+                    damage_display_hit(&mut states.entry(tid).or_default().damage_display, damage);
                     let t = entities.get_mut(&tid).expect("target");
                     let hp = f32_at(&t.0, 0x15c) - damage;
                     wf32(&mut t.0, 0x15c, hp);
@@ -872,5 +904,32 @@ mod attacker_sentinel_tests {
 
         assert!(!states.get(&7).is_some_and(|s| s.threat.contains_key(&0)));
         assert_eq!(states.get(&0).map_or(0, |s| s.last_target), 0);
+    }
+}
+
+
+#[cfg(test)]
+mod damage_display_tests {
+    use super::{DamageDisplay, damage_display_hit, damage_display_tick};
+
+    #[test]
+    fn damage_display_accumulates_and_expires_after_inactivity() {
+        let mut display = DamageDisplay::default();
+        damage_display_hit(&mut display, 12.5);
+        damage_display_tick(&mut display, 250);
+        damage_display_hit(&mut display, 3.0);
+        assert_eq!(display.sum, 15.5);
+        assert_eq!(display.since_hit, 0);
+        damage_display_tick(&mut display, 10_001);
+        assert_eq!(display.sum, 0.0);
+    }
+
+    #[test]
+    fn damage_display_ignores_non_positive_or_nan_damage() {
+        let mut display = DamageDisplay::default();
+        damage_display_hit(&mut display, 0.0);
+        damage_display_hit(&mut display, -3.0);
+        damage_display_hit(&mut display, f32::NAN);
+        assert_eq!(display, DamageDisplay::default());
     }
 }

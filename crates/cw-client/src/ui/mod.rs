@@ -568,6 +568,8 @@ pub struct FrameInputs<'a> {
     pub quest: Option<QuestInputs<'a>>,
     /// The nameplates ([`target::nameplates`]).
     pub plates: Option<PlateSet<'a>>,
+    /// Recent creature damage values, projected above their targets by the HUD.
+    pub damage_texts: Option<&'a [target::DamageTextInput]>,
     /// The map overlay ([`map_overlay::map_overlay`]), with the map open.
     pub map: Option<map_overlay::MapOverlayInputs<'a>>,
     /// The customization panel's model and ray.
@@ -594,6 +596,7 @@ impl<'a> FrameInputs<'a> {
             crosshair: None,
             quest: None,
             plates: None,
+            damage_texts: None,
             map: None,
             voxel: None,
             ground_item: None,
@@ -818,6 +821,9 @@ impl GameUi {
         }
         if let Some(p) = &inp.plates {
             out.nameplates = target::nameplates(&p.inputs, &p.candidates, p.creature, text.as_deref());
+            if let Some(damage) = inp.damage_texts {
+                out.combat_texts = target::damage_texts(&p.inputs, damage, p.creature);
+            }
         }
         let objective = objective::frame(&mut self.objective, inp.world_name);
         self.set_visible(self.m.objective_node, objective.visible);
@@ -1168,6 +1174,8 @@ pub struct FrameOutput {
     pub crosshair: Option<target::CrosshairFrame>,
     /// The nameplates (clones of the `:small` target bars into `GC+0x8007b0`).
     pub nameplates: Vec<target::PlateFrame>,
+    /// Floating damage values projected above creatures.
+    pub combat_texts: Vec<target::DamageTextFrame>,
     /// The objective widget.
     pub objective: objective::ObjectiveFrame,
     /// The statistics widget (empty in this build).

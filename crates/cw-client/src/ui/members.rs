@@ -144,6 +144,8 @@ pub struct GcMembers {
     // --- labels and status ---
     /// +0x800750 `textFX`.
     pub text_fx: Option<NodeId>,
+    /// Base widget used to draw floating damage text in the original textFX layer.
+    pub text_fx_widget: Option<WidgetId>,
     /// +0x800754 `minimap`.
     pub minimap: Option<NodeId>,
     /// +0x800758 `landname`.
@@ -1059,7 +1061,9 @@ pub fn construct(gui: &mut Gui, plx: &mut dyn PlxLoader) -> GcMembers {
     let g = m.gui_root;
     let (ccr, wcr, csr, wsr) = (m.char_create_root, m.world_create_root, m.char_select_root, m.world_select_root);
     // 0x0045ab3e..
-    m.text_fx = Some(gui.add_plain_node(Some(top), "textFX"));
+    let text_fx = gui.add_plain_node(Some(top), "textFX");
+    m.text_fx = Some(text_fx);
+    m.text_fx_widget = Some(gui.add_widget(text_fx, &WidgetSource::default()));
     m.minimap = Some(gui.add_plain_node(g, "minimap"));
     // 0x0045adae..0x0045b55a: the banner is four TextShapes (0x006502e0,
     // `super::hud::banner_text_shape`): `landscape` +0x800858 (size 20, outlined) under the

@@ -230,6 +230,63 @@ pub struct PlateInputs<'a> {
     pub singular: Option<&'a dyn Fn(i32) -> String>,
 }
 
+/// A recent damage value before camera projection.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DamageTextInput {
+    pub id: i64,
+    pub amount: f32,
+    pub age_ms: i32,
+}
+
+/// A floating damage value in logical screen coordinates.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DamageTextFrame {
+    pub text: String,
+    pub position: [f32; 2],
+    pub alpha: f32,
+}
+
+/// Project recent damage above the affected creature. Uses the same smoothed render position,
+/// view and projection matrices as the target nameplates; no separate world scan is required.
+pub fn damage_texts<'a>(
+    inp: &PlateInputs,
+    damage: &[DamageTextInput],
+    creature: &dyn Fn(i64) -> Option<PlateCreature<'a>>,
+) -> Vec<DamageTextFrame> {
+    if inp.width <= 0 || inp.height <= 0 {
+        return Vec::new();
+    }
+    let (w, h) = (inp.width as f32, inp.height as f32);
+    let mut out = Vec::with_capacity(damage.len());
+    for hit in damage {
+        if !(hit.amount > 0.0 && hit.amount.is_finite()) || !(0..1000).contains(&hit.age_ms) {
+            continue;
+        }
+        let Some(c) = creature(hit.id) else { continue };
+        let lift = f32_at(c.entity, 0x78) * 0.5 - c.step_offset + 0.35;
+        let off = to_fixed([0.0, 0.0, lift]);
+        let head = [
+            c.render_pos[0] + off[0],
+            c.render_pos[1] + off[1],
+            c.render_pos[2] + off[2],
+        ];
+        let rel = [head[0] + inp.origin[0], head[1] + inp.origin[1], head[2]];
+        let view = inp.view.transform_point(from_fixed(rel));
+        if !(view[2] > 0.0) {
+            continue;
+        }
+        let ndc = inp.projection.transform_point(view);
+        if ndc[0] < -1.0 || ndc[0] > 1.0 || ndc[1] < -1.0 || ndc[1] > 1.0 {
+            continue;
+        }
+        let x = ndc[0] * (w * 0.5) + w * 0.5;
+        let y = (ndc[1] * (-h * 0.5) + h * 0.5 - 16.0 - hit.age_ms as f32 * 0.025).max(14.0);
+        let alpha = (1.0 - hit.age_ms as f32 / 1000.0).clamp(0.0, 1.0);
+        out.push(DamageTextFrame { text: format!("{:.0}", hit.amount), position: [x, y], alpha });
+    }
+    out
+}
+
 /// The `info` colour of a nameplate (0x0049aadd..0x0049ad13): players (0, 0.8, 1, 1), statics
 /// (0.8, 0.8, 0.8, 1); others by `levelCurve` 0x0043ca60 of their level against the player's:
 /// more than +0.3 red (1, 0.2, 0.2, 1), more than +0.1 orange (1, 0.6, 0.2, 1), more than −0.1

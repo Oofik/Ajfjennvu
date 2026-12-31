@@ -1843,9 +1843,20 @@ impl Controller {
             // Stream the world-map entries straight into the candidate filter. Building a
             // temporary PlateCreature for every entity used to allocate and fill a full-world
             // vector every frame before the nearby/dead filter ran.
+            let mut combat_texts = Vec::new();
             let candidates = ui::target::plate_candidates_iter(
                 nw.entities.iter().map(|(k, e)| {
                     let s = nw.states.get(k);
+                    if let Some(state) = s {
+                        let display = state.damage_display;
+                        if display.sum > 0.0 && (0..1000).contains(&display.since_hit) {
+                            combat_texts.push(ui::target::DamageTextInput {
+                                id: *k,
+                                amount: display.sum,
+                                age_ms: display.since_hit,
+                            });
+                        }
+                    }
                     ui::target::PlateCreature {
                         id: *k,
                         entity: e,
@@ -1936,6 +1947,7 @@ impl Controller {
             inp.crosshair = Some(crosshair);
             inp.quest = Some(quest);
             inp.plates = Some(plates);
+            inp.damage_texts = Some(&combat_texts);
             inp.map = map;
             self.ui.frame(&mut self.game, &mut inp)
         };
@@ -2104,6 +2116,12 @@ impl Controller {
         // 0x00491f16 and here reads them.
         crate::map_screen::reset_when_closed(self.game.map_open, &mut self.teleport_map, &mut self.teleport_pick);
         self.player.after_tick(world, &mut nw.entities, &mut nw.states, &mut after, &fi);
+        // Only active accumulators are aged; creatures without recent damage add no per-frame work.
+        for state in nw.states.values_mut() {
+            if state.damage_display.sum > 0.0 {
+                cw_sim::combat::damage_display_tick(&mut state.damage_display, dt);
+            }
+        }
         // 0x00498078..0x00498254: click-to-walk (never enabled in this build).
         if CLICK_TO_WALK {
             Self::click_to_walk(world, &mut nw.entities, &mut nw.states, id, dt, self.world_ms);
