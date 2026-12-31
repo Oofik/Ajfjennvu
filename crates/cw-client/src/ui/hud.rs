@@ -313,6 +313,10 @@ pub struct HudNodes {
     /// - 4). The original deletes and re-clones them every frame (0x00632870 /
     /// 0x00636040); reusing them keeps the node arena bounded.
     pub plate_pool: [Vec<cw_ui::widget::NodeId>; 4],
+    /// Reused ordering scratch for the active nameplates plus the hidden pooled clones.
+    pub plate_order_scratch: Vec<cw_ui::widget::NodeId>,
+    /// Reused traversal scratch for nameplate info nodes whose colours change.
+    pub plate_info_scratch: Vec<cw_ui::widget::NodeId>,
     /// +0x800920[4] / +0x80092c[4]: the speech bubbles (clones of the `speech` template,
     /// 0x00461ab3..0x00461c15, each with a `SpeechWidget`, hidden; the template is deleted,
     /// 0x00461c21).

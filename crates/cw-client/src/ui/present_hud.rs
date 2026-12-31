@@ -108,7 +108,8 @@ fn set_all_text_u16(gui: &mut Gui, n: NodeId, t: &[u16]) {
         return;
     }
     set_own_text(gui, n, t);
-    for c in gui.nodes[n].children.clone() {
+    for i in 0..gui.nodes[n].children.len() {
+        let c = gui.nodes[n].children[i];
         set_all_text_u16(gui, c, t);
     }
 }
@@ -128,7 +129,8 @@ fn named_text(gui: &mut Gui, n: NodeId, name: &str, t: &[u16]) {
         set_all_text_u16(gui, n, t);
         return;
     }
-    for c in gui.nodes[n].children.clone() {
+    for i in 0..gui.nodes[n].children.len() {
+        let c = gui.nodes[n].children[i];
         named_text(gui, c, name, t);
     }
 }
@@ -142,7 +144,8 @@ pub fn set_text_color(gui: &mut Gui, n: NodeId, color: [f32; 4]) {
             t.shape.source.color = glam::Vec4::from_array(color);
         }
     }
-    for c in gui.nodes[n].children.clone() {
+    for i in 0..gui.nodes[n].children.len() {
+        let c = gui.nodes[n].children[i];
         set_text_color(gui, c, color);
     }
 }
@@ -165,7 +168,8 @@ fn set_vis(gui: &mut Gui, n: Option<NodeId>, v: bool) {
 /// The first `count` children visible, the rest hidden (the mana cubes 0x00490da2, the
 /// riding cubes 0x00491817).
 fn show_first(gui: &mut Gui, n: NodeId, count: i32) {
-    for (i, c) in gui.nodes[n].children.clone().into_iter().enumerate() {
+    for i in 0..gui.nodes[n].children.len() {
+        let c = gui.nodes[n].children[i];
         gui.nodes[c].visible = (i as i32) < count;
     }
 }
@@ -394,7 +398,10 @@ pub fn apply(ui: &mut GameUi, game: &GameView, out: &FrameOutput) {
         let n = build_nodes(ui);
         ui.hud_state.nodes = Some(n);
     }
-    let h = ui.hud_state.nodes.clone().unwrap_or_default();
+    // Move the per-frame HUD node state out temporarily instead of cloning it. HudNodes
+    // owns reusable vectors (party bars, bubbles and nameplate pools); cloning it here
+    // copied their buffers and allocated again every frame.
+    let mut h = ui.hud_state.nodes.take().unwrap_or_default();
     let m = ui.m.clone();
     let dt = ui.gui.frame_ms;
     let (w, _hh) = (ui.gui.viewport.x, ui.gui.viewport.y);
@@ -433,8 +440,7 @@ pub fn apply(ui: &mut GameUi, game: &GameView, out: &FrameOutput) {
 
     // 0x00490a93..0x00490cf5: the experience bar at (100, 75).
     if let Some(xp) = m.experience_bar {
-        let t = ui.hud.xp_text.clone();
-        set_named_text(&mut ui.gui, xp, "text", &t);
+        set_named_text(&mut ui.gui, xp, "text", &ui.hud.xp_text);
         place(&mut ui.gui, xp, [100.0, 75.0]);
         set_fill(&mut ui.gui, h.xp_bar_fill, ui.hud.xp_fill);
     }
@@ -540,7 +546,7 @@ pub fn apply(ui: &mut GameUi, game: &GameView, out: &FrameOutput) {
     };
 
     // 0x00499e9b..0x0049b18d: the nameplates.
-    apply_plates(ui, &h, out);
+    apply_plates(ui, &mut h, out);
 
     // 0x004ae220 / 0x004ae334: the overlay root follows the map.
     set_vis(&mut ui.gui, h.overlay_root, game.map_open);
@@ -548,6 +554,9 @@ pub fn apply(ui: &mut GameUi, game: &GameView, out: &FrameOutput) {
     // `ChatWidget::update` 0x00439730 (its node is always drawn with the GUI root).
     let height = m.chat.map_or(0.0, |c| ui.gui.height(c));
     ui.hud_state.chat_draws = ui.chat.update(height, game.engine_time_ms, &|t| ui.fonts.measure_chat(t));
+
+    // Restore the retained node state for the next frame and the widget-text pass.
+    ui.hud_state.nodes = Some(h);
 }
 
 /// The bars of `update` 0x00490cf5..0x00493d72 ([`super::hud::hud_bars`]).
@@ -606,8 +615,8 @@ fn apply_bars(ui: &mut GameUi, h: &HudNodes, b: &super::hud::HudBars) {
     }
     // 0x00492bd4: `hpbar`.
     if let Some(n) = m.hp_bar {
-        let (t, f) = (ui.hud.life_text.clone(), ui.hud.life_fill);
-        set_named_text(gui, n, "text", &t);
+        let f = ui.hud.life_fill;
+        set_named_text(gui, n, "text", &ui.hud.life_text);
         place(gui, n, b.hp_position);
         set_fill(gui, h.hp_fill, f);
     }
@@ -652,15 +661,20 @@ fn life_frame(gui: &mut Gui, n: NodeId, fill: Option<NodeId>, f: &super::hud::Li
 /// plate is a clone of its `:small` template (0x00636040) with its position, the
 /// `rarename` children's visibility and text, the `info` text and colour, the `text` and the
 /// `bar`/`bar2` fills.
-fn apply_plates(ui: &mut GameUi, h: &HudNodes, out: &FrameOutput) {
+fn apply_plates(ui: &mut GameUi, h: &mut HudNodes, out: &FrameOutput) {
     let Some(container) = h.plates else { return };
-    let mut pool = ui.hud_state.nodes.as_ref().map(|n| n.plate_pool.clone()).unwrap_or_default();
+    // These Vecs persist with HudNodes, so moving them into the frame avoids copying the
+    // four plate pools or allocating the order/info lists again for every rendered frame.
+    let mut pool = std::mem::take(&mut h.plate_pool);
+    let mut order = std::mem::take(&mut h.plate_order_scratch);
+    let mut infos = std::mem::take(&mut h.plate_info_scratch);
+    order.clear();
+    infos.clear();
     let gui = &mut ui.gui;
     for p in pool.iter().flatten() {
         gui.nodes[*p].visible = false;
     }
     let mut used = [0usize; 4];
-    let mut order = Vec::new();
     for p in &out.nameplates {
         let k = p.kind.member_index() - 4;
         let Some(tmpl) = ui.m.target_bars[p.kind.member_index()] else { continue };
@@ -679,7 +693,8 @@ fn apply_plates(ui: &mut GameUi, h: &HudNodes, out: &FrameOutput) {
         gui.nodes[n].visible = true;
         order.push(n);
         if let Some(v) = p.rare_name_visible {
-            for c in gui.nodes[n].children.clone() {
+            for i in 0..gui.nodes[n].children.len() {
+                let c = gui.nodes[n].children[i];
                 if gui.nodes[c].name == "rarename" {
                     gui.nodes[c].visible = v;
                 }
@@ -689,9 +704,9 @@ fn apply_plates(ui: &mut GameUi, h: &HudNodes, out: &FrameOutput) {
         set_named_text(gui, n, "rarename", &p.rare_name);
         set_named_text(gui, n, "info", &p.info);
         if let Some(c) = p.info_color {
-            let mut infos = Vec::new();
+            infos.clear();
             named_nodes(gui, n, "info", &mut infos);
-            for i in infos {
+            for &i in &infos {
                 set_text_color(gui, i, c);
             }
         }
@@ -701,13 +716,20 @@ fn apply_plates(ui: &mut GameUi, h: &HudNodes, out: &FrameOutput) {
         let bar2 = find_node(gui, n, "bar2");
         set_fill(gui, bar2, p.bar2);
     }
-    // Draw order: this frame's plates in order, then the idle clones (hidden).
-    let mut rest: Vec<NodeId> = gui.nodes[container].children.iter().copied().filter(|c| !order.contains(c)).collect();
-    order.append(&mut rest);
-    gui.nodes[container].children = order;
-    if let Some(n) = ui.hud_state.nodes.as_mut() {
-        n.plate_pool = pool;
+    // Draw order: this frame's plates in order, then the idle clones (hidden). Reuse the
+    // container's existing child Vec as scratch after swapping, instead of allocating rest.
+    for i in 0..gui.nodes[container].children.len() {
+        let child = gui.nodes[container].children[i];
+        if !order.contains(&child) {
+            order.push(child);
+        }
     }
+    std::mem::swap(&mut gui.nodes[container].children, &mut order);
+    order.clear();
+    infos.clear();
+    h.plate_pool = pool;
+    h.plate_order_scratch = order;
+    h.plate_info_scratch = infos;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -974,10 +996,13 @@ mod tests {
         let h = ui.hud_state.nodes.clone().unwrap();
         let c = h.plates.unwrap();
         assert_eq!(h.plate_pool[1].len(), 2);
+        let order_capacity = h.plate_order_scratch.capacity();
+        assert!(order_capacity >= 2);
         let n0 = ui.gui.nodes.len();
         apply(&mut ui, &view, &out);
-        // Reused: no new nodes.
+        // Reused: no new nodes and no loss of the warmed ordering scratch capacity.
         assert_eq!(ui.gui.nodes.len(), n0);
+        assert_eq!(ui.hud_state.nodes.as_ref().unwrap().plate_order_scratch.capacity(), order_capacity);
         let first = ui.gui.nodes[c].children[0];
         assert!(ui.gui.nodes[first].visible);
         assert_eq!(ui.gui.nodes[first].translation, Vec2::new(10.0, 60.0));

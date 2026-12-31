@@ -480,8 +480,6 @@ enum TouchRole {
     MoveStick,
     /// Right-side camera drag.
     Look,
-    /// Main combat button: short tap is M1, sustained press is M2.
-    Attack,
     /// A UI shortcut routed through the controller's virtual-key handlers (Escape / M).
     UiKey(u8),
     /// A DirectInput key held by one of the mobile skill/potion buttons.
@@ -495,8 +493,6 @@ struct TouchState {
     role: TouchRole,
     start: [f64; 2],
     previous: [f64; 2],
-    started_at: Instant,
-    attack_as_right: bool,
 }
 
 pub struct App {
@@ -860,30 +856,14 @@ impl App {
         drop(input_scope);
         // `frame` 0x004c85f0.
         let dt = frame_dt(self.started, &mut self.last, Instant::now());
-        #[cfg(target_os = "android")]
-        {
-            // A sustained press transitions from M1 to M2 once, without sending an M1 first.
-            for touch in self.touches.values_mut() {
-                if touch.role == TouchRole::Attack
-                    && !touch.attack_as_right
-                    && touch.started_at.elapsed() >= Duration::from_millis(220)
-                {
-                    touch.attack_as_right = true;
-                    c.input.buttons[MouseButton::Right as usize] = true;
-                    c.on_mouse_down(MouseButton::Right);
-                }
-            }
-        }
         c.update(dt);
         #[cfg(target_os = "android")]
         {
             for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
                 if std::mem::replace(&mut self.pending_mobile_mouse_release[button as usize], false) {
-                    let still_held = self.touches.values().any(|touch| match (button, touch.role) {
-                        (MouseButton::Right, TouchRole::Attack) => touch.attack_as_right,
-                        (held, TouchRole::ActionMouse(action)) => held == action,
-                        _ => false,
-                    });
+                    let still_held = self.touches.values().any(
+                        |touch| matches!(touch.role, TouchRole::ActionMouse(action) if button == action)
+                    );
                     if !still_held {
                         c.input.buttons[button as usize] = false;
                         c.on_mouse_up(button);
@@ -1243,12 +1223,12 @@ impl ApplicationHandler for App {
                                     f64::from(physical.1),
                                     c.player.aimed_item[0] >= 0,
                                 ) {
-                                    Some(crate::mobile_hud::TouchButton::Attack) => TouchRole::Attack,
+                                    Some(crate::mobile_hud::TouchButton::Attack) => TouchRole::ActionMouse(MouseButton::Left),
+                                    Some(crate::mobile_hud::TouchButton::SecondaryAttack) => TouchRole::ActionMouse(MouseButton::Right),
                                     Some(crate::mobile_hud::TouchButton::Menu) => TouchRole::UiKey(vk::ESCAPE),
                                     Some(crate::mobile_hud::TouchButton::Map) => TouchRole::UiKey(vk::M),
                                     Some(crate::mobile_hud::TouchButton::Inventory) => TouchRole::UiKey(vk::B),
                                     Some(crate::mobile_hud::TouchButton::Crafting) => TouchRole::UiKey(vk::C),
-                                    Some(crate::mobile_hud::TouchButton::SecondaryAttack) => TouchRole::ActionMouse(MouseButton::Right),
                                     Some(crate::mobile_hud::TouchButton::Spell1) => TouchRole::ActionKey(dik::KEY_1),
                                     Some(crate::mobile_hud::TouchButton::Spell2) => TouchRole::ActionKey(dik::KEY_2),
                                     Some(crate::mobile_hud::TouchButton::Spell3) => TouchRole::ActionKey(dik::KEY_3),
@@ -1268,8 +1248,6 @@ impl ApplicationHandler for App {
                             role,
                             start: p,
                             previous: p,
-                            started_at: Instant::now(),
-                            attack_as_right: false,
                         });
                         match role {
                             TouchRole::UiPointer => {
@@ -1296,7 +1274,7 @@ impl ApplicationHandler for App {
                                 c.input.buttons[button as usize] = true;
                                 c.on_mouse_down(button);
                             },
-                            TouchRole::Look | TouchRole::Attack => {}
+                            TouchRole::Look => {}
                         }
                     }
                     winit::event::TouchPhase::Moved => {
@@ -1323,7 +1301,7 @@ impl ApplicationHandler for App {
                                     self.mouse_delta[0] += p[0] - state.previous[0];
                                     self.mouse_delta[1] += p[1] - state.previous[1];
                                 }
-                                TouchRole::Attack | TouchRole::UiKey(_) | TouchRole::ActionKey(_) | TouchRole::ActionMouse(_) => {}
+                                TouchRole::UiKey(_) | TouchRole::ActionKey(_) | TouchRole::ActionMouse(_) => {}
                             }
                             state.previous = p;
                         }
@@ -1378,29 +1356,7 @@ impl ApplicationHandler for App {
                                         c.on_mouse_up(button);
                                     }
                                 },
-                                TouchRole::Attack => {
-                                    if touch.phase == winit::event::TouchPhase::Cancelled {
-                                        if state.attack_as_right {
-                                            c.input.buttons[MouseButton::Right as usize] = false;
-                                            c.on_mouse_up(MouseButton::Right);
-                                        }
-                                    } else if state.attack_as_right {
-                                        c.input.buttons[MouseButton::Right as usize] = false;
-                                        c.on_mouse_up(MouseButton::Right);
-                                    } else {
-                                        let button = if state.started_at.elapsed() >= Duration::from_millis(220) {
-                                            MouseButton::Right
-                                        } else {
-                                            MouseButton::Left
-                                        };
-                                        c.input.buttons[button as usize] = true;
-                                        c.on_mouse_down(button);
-                                        #[cfg(target_os = "android")]
-                                        {
-                                            self.pending_mobile_mouse_release[button as usize] = true;
-                                        }
-                                    }
-                                }
+
                             }
                         }
                     }
