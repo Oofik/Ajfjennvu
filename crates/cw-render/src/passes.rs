@@ -1586,13 +1586,16 @@ impl Builder {
             self.uniforms_dirty = false;
         }
         let ctx = crate::map::MapContext { state: self.state, uniforms: self.uniforms.clone(), draw: self.draw.clone() };
-        let draws = crate::map::map_draws(&view, scene, &ctx, &mut self.out.uniforms);
-        let (state, uniforms) = crate::map::map_exit(&ctx, &draws);
-        // Like `emit`, map draws must be attached to the active pass, not the
-        // last retained slot in `FrameCommands`. The output is recycled between frames;
-        // after a world frame that last slot can be HudModels while Minimap is active.
+        // Like `emit`, map geometry belongs to the active pass, not the last retained slot.
+        // Append straight into that pass's Vec: `begin()` clears it but preserves capacity,
+        // avoiding one fresh map-draw allocation on every minimap/full-map frame.
         let pass_index = self.pass_cursor.checked_sub(1).expect("map outside a pass");
-        self.out.passes.get_mut(pass_index).expect("map outside a pass").draws.extend(draws);
+        let (state, uniforms) = {
+            let FrameCommands { passes, uniforms: frame_uniforms, .. } = &mut self.out;
+            let pass_draws = &mut passes.get_mut(pass_index).expect("map outside a pass").draws;
+            crate::map::map_draws_into(&view, scene, &ctx, frame_uniforms, pass_draws);
+            crate::map::map_exit(&ctx, pass_draws)
+        };
         self.set(|s| *s = state);
         self.uniforms = uniforms;
         self.uniforms_dirty = true;

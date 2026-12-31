@@ -863,7 +863,8 @@ pub const ORIGIN_CITY: u32 = 0x005f_fdaa;
 pub const ORIGIN_HEADS: u32 = 0x0060_0680;
 
 struct Emitter<'a> {
-    out: Vec<Draw>,
+    /// Caller-owned draw buffer; the frame builder reuses the active pass allocation.
+    out: &'a mut Vec<Draw>,
     uniforms: &'a mut Vec<CubeUniforms>,
     cur: CubeUniforms,
     pushed: Option<usize>,
@@ -961,7 +962,25 @@ fn centred(m: &D3dMatrix, size: [i32; 3]) -> D3dMatrix {
 /// appended to `uniforms` (the frame's [`FrameCommands::uniforms`]). Pure: the side
 /// effects of the call (clock, fades, stored matrices, arrow) are applied by
 /// [`map_advance`].
+///
+/// This compatibility wrapper owns its result. The frame builder uses [`map_draws_into`]
+/// to append directly into its retained active-pass buffer instead of allocating a new Vec
+/// for every minimap/full-map draw.
 pub fn map_draws(v: &MapView, scene: &MapScene, ctx: &MapContext, uniforms: &mut Vec<CubeUniforms>) -> Vec<Draw> {
+    let mut out = Vec::new();
+    map_draws_into(v, scene, ctx, uniforms, &mut out);
+    out
+}
+
+/// Append one map draw to a caller-owned buffer. Existing entries are preserved, and all
+/// temporary map geometry is emitted directly into the retained output allocation.
+pub fn map_draws_into(
+    v: &MapView,
+    scene: &MapScene,
+    ctx: &MapContext,
+    uniforms: &mut Vec<CubeUniforms>,
+    out: &mut Vec<Draw>,
+) {
     let mats = map_matrices(v);
     let (proj, view) = (mats.projection, mats.view);
     let st = scene.state;
@@ -976,7 +995,7 @@ pub fn map_draws(v: &MapView, scene: &MapScene, ctx: &MapContext, uniforms: &mut
     cur.fog_scale = 1.0 / 1_000_000.0;
     let mut draw = ctx.draw.clone();
     draw.light_set = 0;
-    let mut em = Emitter { out: Vec::new(), uniforms, cur, pushed: None, state, draw };
+    let mut em = Emitter { out, uniforms, cur, pushed: None, state, draw };
     let tiles = scene.tiles;
     let one = [1.0f32; 4];
 
@@ -1151,7 +1170,7 @@ pub fn map_draws(v: &MapView, scene: &MapScene, ctx: &MapContext, uniforms: &mut
     // 0x006000a0..0x00600638: pick and sort the creatures, then setLight.
     let heads = collect_heads(v, scene.creatures, &sv_now);
     em.uni(map_head_light);
-    let Some(bp) = biased else { return em.out };
+    let Some(bp) = biased else { return };
     let black = [0.0, 0.0, 0.0, 1.0];
     let (s_black, s_white) = (5.0 / v.zoom, 4.0 / v.zoom);
     for c in heads {
@@ -1215,7 +1234,6 @@ pub fn map_draws(v: &MapView, scene: &MapScene, ctx: &MapContext, uniforms: &mut
         em.state.depth.write = true;
         parts(&m, true, &mut em);
     }
-    em.out
 }
 
 /// The state `0x005fc1b0` leaves behind: ZENABLE on, VS00+PS01, fog distance 1e9, the head
