@@ -1498,10 +1498,11 @@ impl Builder {
     /// Change state; if the current pass has no draws yet its start state follows.
     fn set(&mut self, f: impl FnOnce(&mut PipelineState)) {
         f(&mut self.state);
-        if let Some(p) = self.out.passes.last_mut()
-            && p.draws.is_empty()
+        if let Some(index) = self.pass_cursor.checked_sub(1)
+            && let Some(pass) = self.out.passes.get_mut(index)
+            && pass.draws.is_empty()
         {
-            p.state = self.state;
+            pass.state = self.state;
         }
     }
 
@@ -1527,7 +1528,8 @@ impl Builder {
             draw: self.draw.clone(),
             geometry,
         };
-        self.out.passes.last_mut().expect("draw outside a pass").draws.push(draw);
+        let pass_index = self.pass_cursor.checked_sub(1).expect("draw outside a pass");
+        self.out.passes.get_mut(pass_index).expect("draw outside a pass").draws.push(draw);
     }
 
     fn model(&mut self, m: &ModelDraw) {
@@ -2051,7 +2053,7 @@ pub fn build_frame_with_output(inputs: &RenderInputs, output: FrameCommands) -> 
 
     if inputs.mode == FrameMode::MapScreen {
         build_map_screen(&mut b, inputs);
-        return b.out;
+        return b.finish();
     }
 
     // 0x004ae370..0x004ae641: fixed function, lighting off, FVF 0x42, no texture.
@@ -2757,6 +2759,36 @@ mod tests {
         // The map screen uses the fixed gradient pitch 90.
         let u = &f.uniforms[f.pass(PassKind::Sky).unwrap().draws[0].uniforms];
         assert!((u.fog_gradient_translation - (90.0 - 80.0) / -30.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn recycled_pass_storage_survives_map_to_world_transitions() {
+        let w = FlatWorld;
+        let world = inputs(&w);
+        let mut map = inputs(&w);
+        map.mode = FrameMode::MapScreen;
+
+        let first_map = build_frame(&map);
+        let expected_map_passes = vec![
+            PassKind::ClearFrame,
+            PassKind::Sky,
+            PassKind::MapScreen,
+            PassKind::HudModels,
+            PassKind::Gui,
+        ];
+        assert_eq!(first_map.pass_kinds(), expected_map_passes);
+
+        let first_world = build_frame_with_output(&world, first_map);
+        assert_eq!(first_world.pass(PassKind::Sky).unwrap().draws.len(), 1);
+        assert_eq!(first_world.pass(PassKind::Terrain).unwrap().draws.len(), 4);
+
+        let second_map = build_frame_with_output(&map, first_world);
+        assert_eq!(second_map.pass_kinds(), expected_map_passes);
+        assert_eq!(second_map.pass(PassKind::MapScreen).unwrap().draws.len(), 1);
+
+        let second_world = build_frame_with_output(&world, second_map);
+        assert_eq!(second_world.pass(PassKind::Sky).unwrap().draws.len(), 1);
+        assert_eq!(second_world.pass(PassKind::Terrain).unwrap().draws.len(), 4);
     }
 
     #[test]
