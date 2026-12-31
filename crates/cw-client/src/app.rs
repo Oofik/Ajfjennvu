@@ -482,6 +482,8 @@ enum TouchRole {
     Look,
     /// Main combat button: short tap is M1, sustained press is M2.
     Attack,
+    /// A UI shortcut routed through the controller's virtual-key handlers (Escape / M).
+    UiKey(u8),
     /// A DirectInput key held by one of the mobile skill/potion buttons.
     ActionKey(u8),
     /// A mouse action button such as the game's middle-mouse dodge.
@@ -1236,6 +1238,8 @@ impl ApplicationHandler for App {
                                     c.player.aimed_item[0] >= 0,
                                 ) {
                                     Some(crate::mobile_hud::TouchButton::Attack) => TouchRole::Attack,
+                                    Some(crate::mobile_hud::TouchButton::Menu) => TouchRole::UiKey(vk::ESCAPE),
+                                    Some(crate::mobile_hud::TouchButton::Map) => TouchRole::UiKey(vk::M),
                                     Some(crate::mobile_hud::TouchButton::Dodge) => TouchRole::ActionMouse(MouseButton::Middle),
                                     Some(crate::mobile_hud::TouchButton::Potion) => TouchRole::ActionKey(dik::Q),
                                     Some(crate::mobile_hud::TouchButton::Skill1) => TouchRole::ActionKey(dik::KEY_1),
@@ -1267,6 +1271,7 @@ impl ApplicationHandler for App {
                                 c.on_mouse_down(MouseButton::Left);
                             }
                             TouchRole::MoveStick => c.input.left_stick = [0, 0],
+                            TouchRole::UiKey(key) => c.on_key_down(key),
                             TouchRole::ActionKey(key) => {
                                 #[cfg(target_os = "android")]
                                 {
@@ -1290,7 +1295,13 @@ impl ApplicationHandler for App {
                             let dx = p[0] - state.start[0];
                             let dy = p[1] - state.start[1];
                             match state.role {
-                                TouchRole::UiPointer => self.cursor = p,
+                                TouchRole::UiPointer => {
+                                    self.cursor = p;
+                                    // Keep native widgets live during a drag, not just at
+                                    // touch start/end. This enables sliders, scroll controls
+                                    // and draggable inventory items on a touchscreen.
+                                    c.on_mouse_move(p[0] as f32, p[1] as f32);
+                                },
                                 TouchRole::MoveStick => {
                                     let radius = (logical_height * 0.15).max(64.0);
                                     let axis = |v: f64| (v / radius).clamp(-1.0, 1.0);
@@ -1303,7 +1314,7 @@ impl ApplicationHandler for App {
                                     self.mouse_delta[0] += p[0] - state.previous[0];
                                     self.mouse_delta[1] += p[1] - state.previous[1];
                                 }
-                                TouchRole::Attack | TouchRole::ActionKey(_) | TouchRole::ActionMouse(_) => {}
+                                TouchRole::Attack | TouchRole::UiKey(_) | TouchRole::ActionKey(_) | TouchRole::ActionMouse(_) => {}
                             }
                             state.previous = p;
                         }
@@ -1323,6 +1334,7 @@ impl ApplicationHandler for App {
                                     }
                                 }
                                 TouchRole::Look => {}
+                                TouchRole::UiKey(key) => c.on_key_up(key),
                                 TouchRole::ActionKey(key) => {
                                     #[cfg(target_os = "android")]
                                     {

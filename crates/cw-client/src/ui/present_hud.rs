@@ -1012,6 +1012,27 @@ mod tests {
     /// 0x00627c00: 250 wide), so 0x004e65a0 wraps at 220 and a villager's sentence takes a
     /// few lines, not one per word. Skipped without `CW_GAME_DIR`.
     #[test]
+    fn widget_texts_emit_floating_damage_on_the_text_fx_layer() {
+        let mut ui = GameUi::default();
+        let n = ui.gui.add_plain_node(None, "textFX");
+        let w = ui.gui.add_widget(n, &WidgetSource::default());
+        ui.m.text_fx_widget = Some(w);
+        let mut out = FrameOutput::default();
+        out.combat_texts.push(super::super::target::DamageTextFrame {
+            text: "123".into(),
+            position: [240.0, 180.0],
+            alpha: 0.75,
+        });
+        let mut texts = BTreeMap::new();
+        widget_texts(&ui, &GameView::default(), &out, &mut texts);
+        let calls = &texts[&w];
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].stroke_color, [0.0, 0.0, 0.0, 0.75]);
+        assert_eq!(calls[1].color, [1.0, 0.86, 0.32, 0.75]);
+        assert_eq!(calls[0].style.size, 18.0);
+    }
+
+    #[test]
     fn bubble_widgets_are_250_wide_and_wrap_sentences() {
         let Some(dir) = std::env::var_os("CW_GAME_DIR").map(std::path::PathBuf::from) else {
             eprintln!("CW_GAME_DIR not set; skipped");

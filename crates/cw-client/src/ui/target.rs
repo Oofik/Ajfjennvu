@@ -727,6 +727,49 @@ mod tests {
     }
 
     #[test]
+    fn recent_damage_projects_into_the_original_text_fx_screen_space() {
+        let player = EntityData::new_creature();
+        let mut target = EntityData::new_creature();
+        wf(&mut target, 0x78, 2.0);
+        let view = Mat4::IDENTITY;
+        let projection = Mat4::IDENTITY;
+        let light = |_x: i32, _y: i32, _z: i32| 255;
+        let los = |_p: [i64; 3], _m: f32| true;
+        let mode = |_id: i64| None;
+        let inp = PlateInputs {
+            player_id: 99,
+            player: &player,
+            show_all: true,
+            origin: [0, 0],
+            view: &view,
+            projection: &projection,
+            width: 800,
+            height: 600,
+            light_scale: 1.0,
+            ground_light: &light,
+            line_of_sight: &los,
+            mode_of: &mode,
+            singular: None,
+        };
+        let creature = PlateCreature {
+            id: 7,
+            entity: &target,
+            render_pos: [0, 0, 5 << 16],
+            step_offset: 0.0,
+        };
+        let find = |id: i64| (id == 7).then_some(creature);
+        let hit = [DamageTextInput { id: 7, amount: 123.4, age_ms: 0 }];
+        let frames = damage_texts(&inp, &hit, &find);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0].text, "123");
+        assert_eq!(frames[0].position, [400.0, 284.0]);
+        assert_eq!(frames[0].alpha, 1.0);
+
+        let expired = [DamageTextInput { id: 7, amount: 123.4, age_ms: 1000 }];
+        assert!(damage_texts(&inp, &expired, &find).is_empty());
+    }
+
+    #[test]
     fn crosshair_and_death() {
         let mut p = EntityData::new_creature();
         wf(&mut p, 0x15c, 10.0);

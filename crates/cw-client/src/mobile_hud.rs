@@ -17,6 +17,10 @@ struct Vertex {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TouchButton {
     Attack,
+    /// Open the original system menu (native Escape handler).
+    Menu,
+    /// Toggle the original full-screen map (native M handler).
+    Map,
     Pickup,
     Dodge,
     Potion,
@@ -32,6 +36,9 @@ struct ControlLayout {
     attack: [f32; 2],
     attack_radius: f32,
     pickup: [f32; 2],
+    menu: [f32; 2],
+    map: [f32; 2],
+    utility_radius: f32,
     actions: [[f32; 2]; 5],
     action_radius: f32,
 }
@@ -67,12 +74,19 @@ fn control_layout(width: f32, height: f32) -> ControlLayout {
         (attack[0] + action_radius * 1.8).clamp(action_margin, w - action_margin),
         (attack[1] - attack_radius * 1.6).clamp(action_margin, h - action_margin),
     ];
+    // Two small top-left shortcuts expose the game's real UI without duplicating its
+    // menu, inventory, skills, crafting or map screens. Their geometry scales with the
+    // physical touch viewport, just like the combat controls.
+    let utility_radius = (w.min(h) * 0.035).clamp(22.0, 42.0);
     ControlLayout {
         stick: [w * 0.15, h * 0.805],
         stick_radius: (w * 0.115).min(h * 0.07).max(1.0),
         attack,
         attack_radius,
         pickup,
+        menu: [utility_radius * 1.6, utility_radius * 1.8],
+        map: [utility_radius * 4.7, utility_radius * 1.8],
+        utility_radius,
         actions,
         action_radius,
     }
@@ -86,6 +100,12 @@ pub fn touch_button_at(x: f64, y: f64, width: f64, height: f64, pickup_visible: 
         let dy = y as f32 - center[1];
         dx * dx + dy * dy <= radius * radius
     };
+    if near(l.menu, l.utility_radius) {
+        return Some(TouchButton::Menu);
+    }
+    if near(l.map, l.utility_radius) {
+        return Some(TouchButton::Map);
+    }
     if pickup_visible && near(l.pickup, l.action_radius) {
         return Some(TouchButton::Pickup);
     }
@@ -242,6 +262,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         mesh.ring(l.stick[0], l.stick[1], l.stick_radius * 0.34, 2.2, [1.0, 1.0, 1.0, 0.72], 32);
         mesh.disc(l.stick[0], l.stick[1], l.stick_radius * 0.075, [1.0, 1.0, 1.0, 0.40], 20);
         self.knob_vertices = (knob_start, mesh.vertices.len());
+
+        // Native UI shortcuts. Escape opens the original menu bar; M opens the original map.
+        mesh.button(l.menu[0], l.menu[1], l.utility_radius, "ESC");
+        mesh.button(l.map[0], l.map[1], l.utility_radius, "M");
 
         // White, translucent glass buttons with compact keyboard legends. The large
         // target maps to the original left/right mouse attack actions; the five small targets
@@ -491,6 +515,24 @@ impl OverlayPass for MobileHudOverlay {
 #[cfg(test)]
 mod tests {
     use super::{control_layout, touch_button_at, TouchButton};
+
+    #[test]
+    fn native_menu_and_map_shortcuts_are_hit_tested_at_phone_sizes() {
+        for (width, height) in [(2340.0, 1080.0), (1800.0, 800.0), (1280.0, 720.0)] {
+            let layout = control_layout(width, height);
+            assert_eq!(
+                touch_button_at(layout.menu[0] as f64, layout.menu[1] as f64, width as f64, height as f64, false),
+                Some(TouchButton::Menu)
+            );
+            assert_eq!(
+                touch_button_at(layout.map[0] as f64, layout.map[1] as f64, width as f64, height as f64, false),
+                Some(TouchButton::Map)
+            );
+            let separation = ((layout.map[0] - layout.menu[0]).powi(2)
+                + (layout.map[1] - layout.menu[1]).powi(2)).sqrt();
+            assert!(separation > layout.utility_radius * 2.0);
+        }
+    }
 
     #[test]
     fn mobile_buttons_map_to_their_original_keys() {
