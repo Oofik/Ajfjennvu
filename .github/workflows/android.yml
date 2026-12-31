@@ -2,7 +2,7 @@ name: Android APK
 
 on:
   push:
-    branches: [android-port]
+    branches: [android-port, android-ui-restoration]
   workflow_dispatch:
 
 # Superseded commits on this branch should not keep compiling old APKs.

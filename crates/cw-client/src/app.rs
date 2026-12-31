@@ -486,7 +486,7 @@ enum TouchRole {
     UiKey(u8),
     /// A DirectInput key held by one of the mobile skill/potion buttons.
     ActionKey(u8),
-    /// A mouse action button such as the game's middle-mouse dodge.
+    /// A mouse action button such as the dedicated M2 combat control.
     ActionMouse(MouseButton),
 }
 
@@ -1215,10 +1215,9 @@ impl ApplicationHandler for App {
                     }
                 }
             }
-            // Touch controls: menus use a tap-to-click pointer; in-world play uses a
-            // left virtual stick, right-side camera drag, tap/hold attack, five skill actions,
-            // native menu/map shortcuts and contextual pickup. Hit tests use physical pixels;
-            // pointer and joystick motion remain in the GUI's logical pixel space.
+            // Touch controls: menus use a tap-to-click pointer; in-world play uses the
+            // reference left stick, right-side camera drag, attack, seven combat actions and
+            // native ESC/map/inventory/crafting shortcuts. Hit tests use physical pixels.
             WindowEvent::Touch(touch) => {
                 let physical = self.window.as_ref().map_or((1u32, 1u32), |w| {
                     let s = w.inner_size();
@@ -1247,15 +1246,15 @@ impl ApplicationHandler for App {
                                     Some(crate::mobile_hud::TouchButton::Attack) => TouchRole::Attack,
                                     Some(crate::mobile_hud::TouchButton::Menu) => TouchRole::UiKey(vk::ESCAPE),
                                     Some(crate::mobile_hud::TouchButton::Map) => TouchRole::UiKey(vk::M),
-                                    Some(crate::mobile_hud::TouchButton::Skills) => TouchRole::UiKey(vk::X),
                                     Some(crate::mobile_hud::TouchButton::Inventory) => TouchRole::UiKey(vk::B),
                                     Some(crate::mobile_hud::TouchButton::Crafting) => TouchRole::UiKey(vk::C),
-                                    Some(crate::mobile_hud::TouchButton::Dodge) => TouchRole::ActionMouse(MouseButton::Middle),
+                                    Some(crate::mobile_hud::TouchButton::SecondaryAttack) => TouchRole::ActionMouse(MouseButton::Right),
+                                    Some(crate::mobile_hud::TouchButton::Spell1) => TouchRole::ActionKey(dik::KEY_1),
+                                    Some(crate::mobile_hud::TouchButton::Spell2) => TouchRole::ActionKey(dik::KEY_2),
+                                    Some(crate::mobile_hud::TouchButton::Spell3) => TouchRole::ActionKey(dik::KEY_3),
                                     Some(crate::mobile_hud::TouchButton::Potion) => TouchRole::ActionKey(dik::Q),
-                                    Some(crate::mobile_hud::TouchButton::Skill1) => TouchRole::ActionKey(dik::KEY_1),
-                                    Some(crate::mobile_hud::TouchButton::Skill2) => TouchRole::ActionKey(dik::KEY_2),
-                                    Some(crate::mobile_hud::TouchButton::Skill3) => TouchRole::ActionKey(dik::KEY_3),
-                                    Some(crate::mobile_hud::TouchButton::Pickup) => TouchRole::ActionKey(dik::E),
+                                    Some(crate::mobile_hud::TouchButton::Pick) => TouchRole::ActionKey(dik::E),
+                                    Some(crate::mobile_hud::TouchButton::Jump) => TouchRole::ActionKey(dik::SPACE),
                                     None if p[0] < logical_width * 0.44 => TouchRole::MoveStick,
                                     None => TouchRole::Look,
                                 }

@@ -17,22 +17,22 @@ struct Vertex {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TouchButton {
     Attack,
-    /// Open the original system menu (native Escape handler).
     Menu,
-    /// Toggle the original full-screen map (native M handler).
     Map,
-    /// Open the original skills panel.
-    Skills,
-    /// Open the original inventory panel.
     Inventory,
-    /// Open the original crafting panel.
     Crafting,
-    Pickup,
-    Dodge,
+    /// Right mouse button (M2), shown as combat button 1.
+    SecondaryAttack,
+    /// The potion hotkey.
     Potion,
-    Skill1,
-    Skill2,
-    Skill3,
+    /// Contextual world interaction (E).
+    Pick,
+    /// Jump (Space).
+    Jump,
+    /// Spell hotkeys 1..3, displayed as combat buttons 2..4.
+    Spell1,
+    Spell2,
+    Spell3,
 }
 
 #[derive(Clone, Copy)]
@@ -41,63 +41,89 @@ struct ControlLayout {
     stick_radius: f32,
     attack: [f32; 2],
     attack_radius: f32,
-    pickup: [f32; 2],
     menu: [f32; 2],
     map: [f32; 2],
-    skills: [f32; 2],
     inventory: [f32; 2],
     crafting: [f32; 2],
     utility_radius: f32,
-    actions: [[f32; 2]; 5],
+    actions: [[f32; 2]; 7],
     action_radius: f32,
 }
 
 fn control_layout(width: f32, height: f32) -> ControlLayout {
     let w = width.max(1.0);
     let h = height.max(1.0);
-    // Radii scale with the viewport dimensions so the original GUI icons (logical pixels)
-    // stay aligned with the backplates (physical viewport pixels) at every Android density.
-    let attack_radius = (w.min(h) * 0.09).max(1.0);
-    let action_radius = attack_radius * 0.49;
+    let landscape = w >= h;
+
+    // The landscape geometry is scaled from the supplied 1536x864 HUD reference.
+    // Using height-based units preserves the same control proportions on wider phones.
+    let attack_radius = if landscape { h * 0.122 } else { w * 0.09 };
+    let action_radius = if landscape { h * 0.050 } else { w * 0.050 };
     let attack_margin = attack_radius * 1.10;
-    let attack = [
-        (w * 0.78).clamp(attack_margin, w - attack_margin),
-        // Raise the main button slightly so the left-side action arc remains fully on-screen
-        // in landscape orientation as well as portrait.
-        (h * 0.76).clamp(attack_margin, h - attack_margin),
-    ];
-    // Five small actions follow the left half of the attack button, top to bottom:
-    // dodge (M3), potion (Q), then skill keys 1, 2 and 3. A 4.15-radius arc adds
-    // a small visible gap between neighbouring touch targets.
-    let offsets = [240.0f32, 210.0, 180.0, 150.0, 120.0].map(|degrees| {
-        let angle = degrees.to_radians();
-        [angle.cos() * 4.15, angle.sin() * 4.15]
-    });
+    let attack = if landscape {
+        [
+            (w - h * 0.169).clamp(attack_margin, w - attack_margin),
+            (h * 0.664).clamp(attack_margin, h - attack_margin),
+        ]
+    } else {
+        [
+            (w * 0.78).clamp(attack_margin, w - attack_margin),
+            (h * 0.76).clamp(attack_margin, h - attack_margin),
+        ]
+    };
+
+    // Fixed order from the reference, starting at the bottom of the arc:
+    // 1=M2, 2=spell 1, 3=spell 2, 4=spell 3, Potion, Pick, Jump.
+    let offsets: [[f32; 2]; 7] = if landscape {
+        [
+            [-0.046,  0.229],
+            [-0.166,  0.166],
+            [-0.229,  0.057],
+            [-0.235, -0.065],
+            [-0.176, -0.167],
+            [-0.069, -0.242],
+            [ 0.061, -0.269],
+        ].map(|[x, y]| [x * h, y * h])
+    } else {
+        [240.0f32, 210.0, 180.0, 150.0, 120.0, 90.0, 60.0].map(|degrees| {
+            let angle = degrees.to_radians();
+            let radius = action_radius * 4.15;
+            [angle.cos() * radius, angle.sin() * radius]
+        })
+    };
     let action_margin = action_radius * 1.10;
     let actions = offsets.map(|[x, y]| [
-        (attack[0] + x * action_radius).clamp(action_margin, w - action_margin),
-        (attack[1] + y * action_radius).clamp(action_margin, h - action_margin),
+        (attack[0] + x).clamp(action_margin, w - action_margin),
+        (attack[1] + y).clamp(action_margin, h - action_margin),
     ]);
-    // Contextual pickup sits above-right of attack, clear of the five-button skill arc.
-    let pickup = [
-        (attack[0] + action_radius * 1.8).clamp(action_margin, w - action_margin),
-        (attack[1] - attack_radius * 1.6).clamp(action_margin, h - action_margin),
-    ];
-    // Two small top-left shortcuts expose the game's real UI without duplicating its
-    // menu, inventory, skills, crafting or map screens. Their geometry scales with the
-    // physical touch viewport, just like the combat controls.
-    let utility_radius = (w.min(h) * 0.035).clamp(22.0, 42.0);
+
+    // Four native shortcuts in the same centered top row as the reference screenshot.
+    let utility_radius = if landscape { h * 0.040 } else { w * 0.040 };
+    let utility_centers = [
+        -4.35 * utility_radius,
+        -1.45 * utility_radius,
+         1.45 * utility_radius,
+         4.35 * utility_radius,
+    ].map(|offset| [
+        (w * 0.5 + offset).clamp(utility_radius, w - utility_radius),
+        (h * 0.063).clamp(utility_radius, h - utility_radius),
+    ]);
+
+    let (stick, stick_radius) = if landscape {
+        ([h * 0.223, h * 0.729], h * 0.166)
+    } else {
+        ([w * 0.15, h * 0.805], (w * 0.115).min(h * 0.07).max(1.0))
+    };
+
     ControlLayout {
-        stick: [w * 0.15, h * 0.805],
-        stick_radius: (w * 0.115).min(h * 0.07).max(1.0),
+        stick,
+        stick_radius,
         attack,
         attack_radius,
-        pickup,
-        menu: [utility_radius * 1.6, utility_radius * 1.8],
-        map: [utility_radius * 4.7, utility_radius * 1.8],
-        skills: [utility_radius * 7.8, utility_radius * 1.8],
-        inventory: [utility_radius * 10.9, utility_radius * 1.8],
-        crafting: [utility_radius * 14.0, utility_radius * 1.8],
+        menu: utility_centers[0],
+        map: utility_centers[1],
+        inventory: utility_centers[2],
+        crafting: utility_centers[3],
         utility_radius,
         actions,
         action_radius,
@@ -105,7 +131,7 @@ fn control_layout(width: f32, height: f32) -> ControlLayout {
 }
 
 /// Map a viewport-pixel touch to the same circles that the overlay draws.
-pub fn touch_button_at(x: f64, y: f64, width: f64, height: f64, pickup_visible: bool) -> Option<TouchButton> {
+pub fn touch_button_at(x: f64, y: f64, width: f64, height: f64, _pickup_visible: bool) -> Option<TouchButton> {
     let l = control_layout(width as f32, height as f32);
     let near = |center: [f32; 2], radius: f32| {
         let dx = x as f32 - center[0];
@@ -118,26 +144,22 @@ pub fn touch_button_at(x: f64, y: f64, width: f64, height: f64, pickup_visible: 
     if near(l.map, l.utility_radius) {
         return Some(TouchButton::Map);
     }
-    if near(l.skills, l.utility_radius) {
-        return Some(TouchButton::Skills);
-    }
     if near(l.inventory, l.utility_radius) {
         return Some(TouchButton::Inventory);
     }
     if near(l.crafting, l.utility_radius) {
         return Some(TouchButton::Crafting);
     }
-    if pickup_visible && near(l.pickup, l.action_radius) {
-        return Some(TouchButton::Pickup);
-    }
     for (index, center) in l.actions.iter().enumerate() {
         if near(*center, l.action_radius) {
             return Some(match index {
-                0 => TouchButton::Dodge,
-                1 => TouchButton::Potion,
-                2 => TouchButton::Skill1,
-                3 => TouchButton::Skill2,
-                _ => TouchButton::Skill3,
+                0 => TouchButton::SecondaryAttack,
+                1 => TouchButton::Spell1,
+                2 => TouchButton::Spell2,
+                3 => TouchButton::Spell3,
+                4 => TouchButton::Potion,
+                5 => TouchButton::Pick,
+                _ => TouchButton::Jump,
             });
         }
     }
@@ -147,11 +169,9 @@ pub fn touch_button_at(x: f64, y: f64, width: f64, height: f64, pickup_visible: 
 #[derive(Default)]
 pub struct MobileHudOverlay {
     visible: bool,
-    pickup_visible: bool,
     stick: [i32; 2],
     cached_size: Option<(u32, u32)>,
     cached_stick: [i32; 2],
-    cached_pickup_visible: bool,
     /// Vertex range for the joystick knob, which moves without rebuilding the static HUD.
     knob_vertices: (usize, usize),
     /// Retained vertex geometry for the full mobile overlay.
@@ -167,9 +187,8 @@ pub struct MobileHudOverlay {
 }
 
 impl MobileHudOverlay {
-    pub fn set_state(&mut self, visible: bool, stick: [i32; 2], pickup_visible: bool) {
+    pub fn set_state(&mut self, visible: bool, stick: [i32; 2], _pickup_visible: bool) {
         self.visible = visible;
-        self.pickup_visible = visible && pickup_visible;
         self.stick = [stick[0].clamp(-32767, 32767), stick[1].clamp(-32767, 32767)];
     }
 
@@ -284,34 +303,27 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         mesh.disc(l.stick[0], l.stick[1], l.stick_radius * 0.075, [1.0, 1.0, 1.0, 0.40], 20);
         self.knob_vertices = (knob_start, mesh.vertices.len());
 
-        // Native UI shortcuts. Escape opens the original menu bar; M opens the original map.
+        // Native UI shortcuts, centered across the top exactly as in the reference.
         mesh.button(l.menu[0], l.menu[1], l.utility_radius, "ESC");
         mesh.button(l.map[0], l.map[1], l.utility_radius, "M");
-        mesh.button(l.skills[0], l.skills[1], l.utility_radius, "SKL");
         mesh.button(l.inventory[0], l.inventory[1], l.utility_radius, "INV");
         mesh.button(l.crafting[0], l.crafting[1], l.utility_radius, "CRAFT");
 
-        // White, translucent glass buttons with compact keyboard legends. The large
-        // target maps to the original left/right mouse attack actions; the five small targets
-        // map to dodge, potion and skill slots 1..3.
-        mesh.button(l.attack[0], l.attack[1], l.attack_radius, "M1/M2");
-        for (center, label) in l.actions.into_iter().zip(["M3", "Q", "1", "2", "3"]) {
+        // Right-side combat layout: Attack plus seven persistent controls in reference order.
+        mesh.button(l.attack[0], l.attack[1], l.attack_radius, "ATTACK");
+        for (center, label) in l.actions.into_iter().zip(["1", "2", "3", "4", "Q", "PICK", "JUMP"]) {
             mesh.button(center[0], center[1], l.action_radius, label);
-        }
-        if self.pickup_visible {
-            mesh.button(l.pickup[0], l.pickup[1], l.action_radius, "PICK");
         }
 
         self.vertices = mesh.vertices;
         self.cached_size = Some((width, height));
-        self.cached_pickup_visible = self.pickup_visible;
         self.cached_stick = [0; 2];
         self.buffer_dirty = true;
         self.knob_dirty = false;
     }
 
     /// Move only the already-built joystick knob. The old code recalculated every circle and
-    /// rebuilt all five button backplates on every joystick motion event.
+    /// rebuilt all seven action-button backplates on every joystick motion event.
     fn update_knob(&mut self, stick: [i32; 2]) {
         let Some((width, height)) = self.cached_size else { return };
         let l = control_layout(width as f32, height as f32);
@@ -478,9 +490,7 @@ impl OverlayPass for MobileHudOverlay {
         }
 
         self.ensure_pipeline(device, target.format);
-        if self.cached_size != Some((target.width, target.height))
-            || self.cached_pickup_visible != self.pickup_visible
-        {
+        if self.cached_size != Some((target.width, target.height)) {
             self.rebuild(target.width, target.height);
         }
         if self.cached_stick != self.stick {
@@ -549,143 +559,117 @@ mod tests {
     use super::{control_layout, touch_button_at, TouchButton};
 
     #[test]
-    fn native_menu_and_map_shortcuts_are_hit_tested_at_phone_sizes() {
-        for (width, height) in [(2340.0, 1080.0), (1800.0, 800.0), (1280.0, 720.0)] {
-            let layout = control_layout(width, height);
+    fn reference_landscape_layout_matches_the_supplied_hud() {
+        let l = control_layout(1536.0, 864.0);
+        let close = |a: f32, b: f32| (a - b).abs() < 1.0;
+        assert!(close(l.attack[0], 1390.0));
+        assert!(close(l.attack[1], 574.0));
+        assert!(close(l.attack_radius, 105.4));
+        let expected = [
+            [1350.2, 772.1], // 1: M2
+            [1246.6, 717.4], // 2: spell 1
+            [1192.2, 623.2], // 3: spell 2
+            [1186.9, 517.8], // 4: spell 3
+            [1238.0, 429.6], // Potion
+            [1330.3, 364.9], // Pick
+            [1442.7, 341.6], // Jump
+        ];
+        for (actual, expected) in l.actions.iter().zip(expected) {
+            assert!(close(actual[0], expected[0]), "x: {actual:?} != {expected:?}");
+            assert!(close(actual[1], expected[1]), "y: {actual:?} != {expected:?}");
+        }
+        assert!(close(l.stick[0], 192.7));
+        assert!(close(l.stick[1], 630.9));
+        assert!(close(l.stick_radius, 143.4));
+    }
+
+    #[test]
+    fn top_shortcuts_match_reference_order_and_are_hit_tested() {
+        for (width, height) in [(1536.0, 864.0), (2340.0, 1080.0), (1800.0, 800.0)] {
+            let l = control_layout(width, height);
+            let hit = |p: [f32; 2]| touch_button_at(p[0] as f64, p[1] as f64, width as f64, height as f64, false);
+            assert_eq!(hit(l.menu), Some(TouchButton::Menu));
+            assert_eq!(hit(l.map), Some(TouchButton::Map));
+            assert_eq!(hit(l.inventory), Some(TouchButton::Inventory));
+            assert_eq!(hit(l.crafting), Some(TouchButton::Crafting));
+            for pair in [l.menu, l.map, l.inventory, l.crafting].windows(2) {
+                let dx = pair[1][0] - pair[0][0];
+                assert!(dx > l.utility_radius * 2.0);
+            }
+        }
+    }
+
+    #[test]
+    fn combat_buttons_map_to_the_requested_inputs_and_order() {
+        for (width, height) in [(1536.0, 864.0), (2340.0, 1080.0), (1080.0, 2340.0)] {
+            let l = control_layout(width, height);
+            let hit = |p: [f32; 2]| touch_button_at(p[0] as f64, p[1] as f64, width as f64, height as f64, false);
+            assert_eq!(hit(l.attack), Some(TouchButton::Attack));
             assert_eq!(
-                touch_button_at(layout.menu[0] as f64, layout.menu[1] as f64, width as f64, height as f64, false),
-                Some(TouchButton::Menu)
+                l.actions.map(hit),
+                [
+                    Some(TouchButton::SecondaryAttack),
+                    Some(TouchButton::Spell1),
+                    Some(TouchButton::Spell2),
+                    Some(TouchButton::Spell3),
+                    Some(TouchButton::Potion),
+                    Some(TouchButton::Pick),
+                    Some(TouchButton::Jump),
+                ]
             );
-            assert_eq!(
-                touch_button_at(layout.map[0] as f64, layout.map[1] as f64, width as f64, height as f64, false),
-                Some(TouchButton::Map)
-            );
-            assert_eq!(
-                touch_button_at(layout.skills[0] as f64, layout.skills[1] as f64, width as f64, height as f64, false),
-                Some(TouchButton::Skills)
-            );
-            assert_eq!(
-                touch_button_at(layout.inventory[0] as f64, layout.inventory[1] as f64, width as f64, height as f64, false),
-                Some(TouchButton::Inventory)
-            );
-            assert_eq!(
-                touch_button_at(layout.crafting[0] as f64, layout.crafting[1] as f64, width as f64, height as f64, false),
-                Some(TouchButton::Crafting)
-            );
-            let buttons = [layout.menu, layout.map, layout.skills, layout.inventory, layout.crafting];
+        }
+    }
+
+    #[test]
+    fn pick_is_a_persistent_button_even_without_an_aimed_item() {
+        let l = control_layout(1536.0, 864.0);
+        let p = l.actions[5];
+        assert_eq!(
+            touch_button_at(p[0] as f64, p[1] as f64, 1536.0, 864.0, false),
+            Some(TouchButton::Pick)
+        );
+        assert_eq!(
+            touch_button_at(p[0] as f64, p[1] as f64, 1536.0, 864.0, true),
+            Some(TouchButton::Pick)
+        );
+    }
+
+    #[test]
+    fn combat_touch_targets_are_separate_and_inside_the_viewport() {
+        for (width, height) in [(1536.0, 864.0), (2340.0, 1080.0), (1800.0, 800.0), (1080.0, 2340.0)] {
+            let l = control_layout(width, height);
+            let mut buttons = vec![(l.attack, l.attack_radius)];
+            buttons.extend(l.actions.iter().copied().map(|p| (p, l.action_radius)));
+            for (center, radius) in &buttons {
+                assert!(center[0] - radius >= 0.0 && center[0] + radius <= width);
+                assert!(center[1] - radius >= 0.0 && center[1] + radius <= height);
+            }
             for i in 0..buttons.len() {
                 for j in i + 1..buttons.len() {
-                    let separation = ((buttons[i][0] - buttons[j][0]).powi(2)
-                        + (buttons[i][1] - buttons[j][1]).powi(2)).sqrt();
-                    assert!(separation > layout.utility_radius * 2.0);
+                    let dx = buttons[i].0[0] - buttons[j].0[0];
+                    let dy = buttons[i].0[1] - buttons[j].0[1];
+                    let distance = (dx * dx + dy * dy).sqrt();
+                    assert!(
+                        distance >= buttons[i].1 + buttons[j].1 - 0.01,
+                        "overlap between combat targets {i} and {j} at {width}x{height}"
+                    );
                 }
             }
         }
     }
 
     #[test]
-    fn mobile_buttons_map_to_their_original_keys() {
-        let layout = control_layout(1080.0, 2340.0);
-        let hit = |p: [f32; 2]| touch_button_at(p[0] as f64, p[1] as f64, 1080.0, 2340.0, false);
-        assert_eq!(hit(layout.attack), Some(TouchButton::Attack));
-        assert_eq!(hit(layout.actions[0]), Some(TouchButton::Dodge));
-        assert_eq!(hit(layout.actions[1]), Some(TouchButton::Potion));
-        assert_eq!(hit(layout.actions[2]), Some(TouchButton::Skill1));
-        assert_eq!(hit(layout.actions[3]), Some(TouchButton::Skill2));
-        assert_eq!(hit(layout.actions[4]), Some(TouchButton::Skill3));
-    }
-
-    #[test]
-    fn contextual_pickup_button_is_only_hit_tested_while_an_item_is_aimed() {
-        let layout = control_layout(1080.0, 2340.0);
-        assert_eq!(
-            touch_button_at(layout.pickup[0] as f64, layout.pickup[1] as f64, 1080.0, 2340.0, true),
-            Some(TouchButton::Pickup)
-        );
-        assert_eq!(
-            touch_button_at(layout.pickup[0] as f64, layout.pickup[1] as f64, 1080.0, 2340.0, false),
-            None
-        );
-    }
-
-    #[test]
-    fn mobile_five_actions_are_hit_tested_in_the_requested_order() {
-        let layout = control_layout(1080.0, 2340.0);
-        let hit = |p: [f32; 2]| touch_button_at(p[0] as f64, p[1] as f64, 1080.0, 2340.0, false);
-        assert_eq!(
-            layout.actions.map(hit),
-            [
-                Some(TouchButton::Dodge),
-                Some(TouchButton::Potion),
-                Some(TouchButton::Skill1),
-                Some(TouchButton::Skill2),
-                Some(TouchButton::Skill3),
-            ]
-        );
-    }
-
-    #[test]
-    fn mobile_actions_form_a_spaced_left_half_arc_in_both_orientations() {
-        for (width, height) in [(1800.0, 800.0), (1080.0, 2340.0), (2400.0, 1080.0)] {
-            let layout = control_layout(width, height);
-            for action in layout.actions {
-                assert!(action[0] < layout.attack[0], "action should be left of attack: {action:?}");
-                assert!(action[0] - layout.action_radius >= 0.0);
-                assert!(action[1] - layout.action_radius >= 0.0);
-                assert!(action[1] + layout.action_radius <= height);
-            }
-            for pair in layout.actions.windows(2) {
-                let dx = pair[1][0] - pair[0][0];
-                let dy = pair[1][1] - pair[0][1];
-                let separation = (dx * dx + dy * dy).sqrt();
-                assert!(
-                    separation > layout.action_radius * 2.0,
-                    "adjacent action buttons need a visible gap"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn mobile_action_targets_do_not_overlap_the_attack_center() {
-        let layout = control_layout(1080.0, 2340.0);
-        for action in layout.actions {
-            let dx = action[0] - layout.attack[0];
-            let dy = action[1] - layout.attack[1];
-            let separation = (dx * dx + dy * dy).sqrt();
-            assert!(separation > layout.attack_radius + layout.action_radius);
-        }
-    }
-    #[test]
-    fn mobile_controls_scale_between_physical_and_logical_viewports() {
-        let physical = control_layout(1080.0, 2340.0);
-        let scale = 1080.0 / 800.0;
-        let logical = control_layout(800.0, 2340.0 / scale);
+    fn landscape_layout_scales_with_the_physical_viewport() {
+        let physical = control_layout(2340.0, 1080.0);
+        let scale = 2340.0 / 1560.0;
+        let logical = control_layout(1560.0, 1080.0 / scale);
         let close = |a: f32, b: f32| (a - b).abs() < 0.01;
         assert!(close(physical.attack[0] / scale, logical.attack[0]));
         assert!(close(physical.attack[1] / scale, logical.attack[1]));
         assert!(close(physical.attack_radius / scale, logical.attack_radius));
-        assert!(close(physical.pickup[0] / scale, logical.pickup[0]));
-        assert!(close(physical.pickup[1] / scale, logical.pickup[1]));
         for (a, b) in physical.actions.iter().zip(logical.actions.iter()) {
             assert!(close(a[0] / scale, b[0]));
             assert!(close(a[1] / scale, b[1]));
         }
     }
-
-    #[test]
-    fn all_six_combat_hit_regions_are_separate() {
-        let layout = control_layout(1080.0, 2340.0);
-        let mut buttons = vec![(layout.attack, layout.attack_radius)];
-        buttons.extend(layout.actions.iter().copied().map(|p| (p, layout.action_radius)));
-        for i in 0..buttons.len() {
-            for j in i + 1..buttons.len() {
-                let dx = buttons[i].0[0] - buttons[j].0[0];
-                let dy = buttons[i].0[1] - buttons[j].0[1];
-                let distance = (dx * dx + dy * dy).sqrt();
-                assert!(distance >= buttons[i].1 + buttons[j].1 - 0.01);
-            }
-        }
-    }
-
 }
